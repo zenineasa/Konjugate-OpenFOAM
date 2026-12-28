@@ -451,7 +451,7 @@ class OpenfoamNode(NodeProvider):
         log_path = os.path.join(self.run_folder, f"log.{program}")
         with open(log_path, "w") as log:
             try:
-                finished = subprocess.run(self.command(line), cwd=self.run_folder, stdout=log, stderr=subprocess.STDOUT)
+                finished = subprocess.run(self.command(line), cwd=self.run_folder, stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT)
             except OSError as error:
                 raise RuntimeError(f"OpenFOAM could not be started with {self.command_description} ({error}): set the OpenFOAM command on the node's card, such as openfoam2512 -c") from None
         if finished.returncode != 0:
@@ -694,10 +694,16 @@ class OpenfoamNode(NodeProvider):
             self.log_path = os.path.join(self.run_folder, f"log.{self.solver_name}")
             line = f"exec {self.solver_name}" if self.config["processes"] == 1 else f"exec mpirun -np {self.config['processes']} {self.solver_name} -parallel"
             self.log = open(self.log_path, "w")
+            # OpenFOAM takes the lock when it starts and gives it back at its first coupling. Given here first, the lock says the first
+            # window is OpenFOAM's from the start, so _wait cannot mistake a solver still starting (mpirun, reading the mesh) for one
+            # that has handed back, as it would when the node has no patch output to wait for.
+            self._give()
             try:
                 # In the worker's own process group, so that Stop, Cancel and a killed engine end it with the worker (Konjugate's
                 # docs/pluginDevelopment.md); shutdown() ends it cleanly first.
-                self.solver = subprocess.Popen(self.command(line), cwd=self.run_folder, stdout=self.log, stderr=subprocess.STDOUT)
+                # stdin is not the worker's: that pipe carries Konjugate's requests, and mpirun reads its stdin to pass to the first process,
+                # which would take a request meant for the node and leave the node and the engine each waiting for the other.
+                self.solver = subprocess.Popen(self.command(line), cwd=self.run_folder, stdin=subprocess.DEVNULL, stdout=self.log, stderr=subprocess.STDOUT)
             except OSError as error:
                 raise RuntimeError(f"OpenFOAM could not be started with {self.command_description} ({error}): set the OpenFOAM command on the node's card, such as openfoam2512 -c") from None
         else:

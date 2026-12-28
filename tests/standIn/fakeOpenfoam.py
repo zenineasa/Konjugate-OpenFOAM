@@ -188,6 +188,10 @@ def solver(name, processes):
 
     # As externalCoupled.C runs in OpenFOAM v2512: it is executed after each time step from timeStart on (never at the start), and couples
     # when it has not yet or calcFrequency indices have passed since it last did.
+    # A real solver takes a while to start (mpirun, reading the mesh): the node must not take that for a hand-back, which it cannot tell
+    # apart from one by the outputs when it has no patch output, only by the lock it gave before starting OpenFOAM.
+    time.sleep(float(os.environ.get("FAKE_OPENFOAM_START_DELAY", "0")))
+    assert os.path.exists(lock), "the node gives the lock before it starts OpenFOAM, so that it waits for OpenFOAM's first hand-back"
     # Without initByExternal the constructor takes the lock (useMaster).
     os.makedirs(comms, exist_ok=True)
     open(lock, "w").write("status=openfoam\n")
@@ -236,6 +240,10 @@ def main():
         line = line[line.index("-np") + 2:]
     program = line[0]
     record({"program": program, "arguments": line[1:], "processes": processes})
+    # The node's worker takes Konjugate's requests on its stdin, and mpirun reads its stdin to pass to the first process: a program the
+    # node starts must have a stdin of its own, or mpirun takes the requests and the node and the engine each wait for the other.
+    assert os.path.samestat(os.fstat(0), os.stat(os.devnull)), f"{program} was started with the worker's stdin, which mpirun would read"
+
     if program == "blockMesh":
         os.makedirs("constant/polyMesh", exist_ok=True)
         open("constant/polyMesh/boundary", "w").write(open("system/fakeBoundary").read())

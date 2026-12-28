@@ -101,6 +101,18 @@ test('each global step is one window of the case\'s time steps with the inputs t
     assert.match(field, /\n {4}inlet\n {4}\{\n {8}type {12}fixedValue;\n {8}value uniform 300\.0;\n {4}\}\n/);
 });
 
+test('with no patch output, only probes, the node still waits for each of OpenFOAM\'s hand-backs, the first while OpenFOAM is still starting', async (t) => {
+    const steps = [step(0, { inletTemperature: 300 }), step(0.01, { inletTemperature: 320 }), step(0.02, { inletTemperature: 340 })];
+    const probe = 'middle = probe 0.1 0 0.05 T';
+    // A solver slow to start, as mpirun and a large mesh are: the stand-in also checks the lock was given before it started.
+    const alone = await drive(t, { steps, settings: { inputs: 'inletTemperature = inlet T', outputs: probe } }, { environment: { FAKE_OPENFOAM_START_DELAY: '0.5' } });
+    assert.equal(alone.error, undefined, alone.error);
+    const beside = await drive(t, { steps, settings: { inputs: 'inletTemperature = inlet T', outputs: `outletTemperature = outlet T value average\n${probe}` } });
+    assert.equal(beside.error, undefined, beside.error);
+    assert.deepEqual(alone.steps.map((values) => values.middle), beside.steps.map((values) => values.middle), 'Each window\'s probe is the one at its end, as with a patch output to wait for.');
+    assert.ok(new Set(alone.steps.map((values) => values.middle)).size === steps.length, 'The probe moves from window to window.');
+});
+
 test('a probe gives a field\'s value in the cell at its point at each window\'s end, read from OpenFOAM\'s probes, and what it cannot read is refused by name', async (t) => {
     const steps = [step(0, { inletTemperature: 300, wallTemperature: 350 }), step(0.01, { inletTemperature: 320, wallTemperature: 350 })];
     const outputs = 'outletTemperature = outlet T value average\nmiddle = probe 0.1 0 0.05 T\nscaled = probe -0.2 0.01 0 T * 2 K\nagain = probe 0.1 0 0.05 T';
