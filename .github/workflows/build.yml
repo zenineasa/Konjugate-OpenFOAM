@@ -1,0 +1,62 @@
+# Copyright © 2026 Zenin Easa Panthakkalakath
+
+name: Build
+
+# An unsigned build, run only by hand (Actions > Build > Run workflow), proving the code and packaging still work. Nothing builds on an
+# ordinary push: only a version tag does (release.yml). Mirrors Konjugate core's crossPlatform.yml/release.yml split: this is the
+# crossPlatform.yml role (build + test, no signing, no publish). The suite carries a Python node program, which runs from source in the
+# Python Konjugate's providers use and starts OpenFOAM, so nothing is compiled here: scripts/build.mjs imports Konjugate core's pure-JS
+# package module, and the unit tests drive the program against a stand-in that speaks OpenFOAM's externalCoupled files and lock
+# (tests/standIn), since OpenFOAM is not installed on the runner. scripts/realCheck.mjs checks it against OpenFOAM itself, on Linux.
+on:
+    workflow_dispatch:
+
+jobs:
+    build:
+        runs-on: ubuntu-latest
+        steps:
+            - name: Check out this repo
+              uses: actions/checkout@v4
+              with:
+                  path: konjugate-openfoam
+            # Checked out as a sibling directory, matching scripts/konjugatePaths.mjs's default konjugateDir (../konjugate relative to
+            # this repo), so no KONJUGATE_DIR override is needed. Always the public repo's default branch: this suite builds against
+            # whatever core currently ships, the same as any other third-party package author would. The node program's tests use
+            # core's Python SDK (engine/sdk/python) from it too.
+            - name: Check out Konjugate core
+              uses: actions/checkout@v4
+              with:
+                  repository: zenineasa/Konjugate
+                  path: konjugate
+            - uses: actions/setup-node@v4
+              with:
+                  node-version: 24.19.0
+            - uses: actions/setup-python@v5
+              with:
+                  python-version: '3.12'
+            # Only core needs installing: scripts/build.mjs dynamically imports core's own src/packageArchive.mjs, which resolves its
+            # own npm dependencies starting from core's node_modules. This repo declares no dependencies of its own.
+            - name: Install Konjugate core's dependencies
+              working-directory: konjugate
+              run: npm ci
+            - name: Run unit tests
+              working-directory: konjugate-openfoam
+              run: npm test
+            - name: Build the suite
+              working-directory: konjugate-openfoam
+              run: npm run build
+            # Deliberately unsigned: signing is release.yml's job, gated to an actual version tag.
+            - name: Package the build output as one zip
+              working-directory: konjugate-openfoam
+              run: |
+                  mkdir -p dist
+                  cd out
+                  zip -j "../dist/konjugate-openfoam.zip" *.kjp
+                  cd ..
+                  unzip -l dist/konjugate-openfoam.zip
+            - name: Upload build artifact
+              uses: actions/upload-artifact@v4
+              with:
+                  name: konjugate-openfoam
+                  path: konjugate-openfoam/dist/konjugate-openfoam.zip
+                  if-no-files-found: error

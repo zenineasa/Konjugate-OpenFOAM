@@ -1,0 +1,41 @@
+/* Copyright © 2026 Zenin Easa Panthakkalakath */
+/* SPDX-License-Identifier: MPL-2.0 */
+
+:root {
+    color-scheme: light dark;
+    --text: #1d2730; --muted: #5d6b78; --surface: #ffffff; --page: #f3f5f7; --border: #d5dbe1;
+    --accent: #2f6fb3; --accent-ink: #ffffff; --ok: #237a4b; --warning: #9a6200; --error: #b3261e;
+    font: 14px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif;
+}
+@media (prefers-color-scheme: dark) {
+    :root { --text: #dce4ea; --muted: #93a3b1; --surface: #1a2229; --page: #11171c; --border: #2d3842; --accent: #6aa7e8; --accent-ink: #0b1a29; --ok: #6fcf97; --warning: #f2c45a; --error: #f28b82; }
+}
+body { margin: 0; background: var(--page); color: var(--text); }
+.openfoam { max-width: 980px; margin: 0 auto; padding: 18px 22px 40px; }
+.intro h1 { margin: 0 0 4px; font-size: 22px; }
+.intro p { margin: 0 0 6px; color: var(--muted); }
+.step { background: var(--surface); border: 1px solid var(--border); border-radius: 8px; padding: 14px 16px; margin-top: 14px; }
+.step h2 { margin: 0 0 10px; font-size: 16px; display: flex; align-items: center; gap: 8px; }
+.step h3 { margin: 14px 0 6px; font-size: 14px; }
+.number { display: inline-grid; place-items: center; width: 22px; height: 22px; border-radius: 50%; background: var(--accent); color: var(--accent-ink); font-size: 12px; }
+.hint { color: var(--muted); font-weight: normal; font-size: 12.5px; }
+.status { margin: 8px 0; }
+.status.ok { color: var(--ok); }
+.status.warning { color: var(--warning); }
+.messages { margin: 6px 0 0; padding-left: 18px; }
+.messages .error { color: var(--error); }
+.messages .warning { color: var(--warning); }
+.actions { display: flex; gap: 8px; flex-wrap: wrap; }
+button { font: inherit; padding: 5px 12px; border-radius: 6px; border: 1px solid var(--border); background: var(--surface); color: var(--text); cursor: pointer; }
+button.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
+button.link { border: none; background: none; color: var(--accent); padding: 0; }
+input, select { font: inherit; color: var(--text); background: var(--page); border: 1px solid var(--border); border-radius: 4px; padding: 3px 6px; }
+input[type="number"] { width: 90px; }
+table.rows { border-collapse: collapse; width: 100%; margin-bottom: 6px; }
+table.rows th { text-align: left; font-weight: 600; font-size: 12.5px; color: var(--muted); padding: 4px 6px; border-bottom: 1px solid var(--border); }
+table.rows td { padding: 4px 6px; border-bottom: 1px solid var(--border); }
+.grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 18px; }
+.grid label { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.grid label.wide { grid-column: 1 / -1; }
+.grid label.wide input[type="text"] { flex: 1; min-width: 260px; }
+td select, td input[type="text"] { max-width: 150px; }

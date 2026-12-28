@@ -1,0 +1,43 @@
+<!doctype html>
+<!-- Copyright © 2026 Zenin Easa Panthakkalakath -->
+<!-- SPDX-License-Identifier: MPL-2.0 -->
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self'">
+    <title>Getting started with OpenFOAM in Konjugate</title>
+    <link rel="stylesheet" href="../styles.css">
+</head>
+<body>
+<main class="openfoam">
+    <h1>Getting started</h1>
+    <p>This package makes an <a href="https://www.openfoam.com">OpenFOAM</a> case a node of a Konjugate model. The node runs the case's solver beside Konjugate and the two take turns: at each of Konjugate's global steps, a window, the node sets the boundary values Konjugate gives it, OpenFOAM runs the window's time steps, and the node reads back the numbers you chose over the patches you chose. The fields stay with OpenFOAM; only those numbers cross.</p>
+
+    <h2>What you need</h2>
+    <ul>
+        <li>OpenFOAM, from openfoam.com (v2512 is what this package was checked with). Its packages give an <code>openfoam2512</code> command, which the node uses; the window's first step says whether it is found. Elsewhere, such as in a container, give the node a command that runs a line of OpenFOAM, under OpenFOAM command.</li>
+        <li>Python, which the node program runs in: the one set under Settings › Providers › Python, or the one on the PATH. It needs nothing beyond Python itself.</li>
+        <li>A case of one region, with a fixed time step (<code>adjustTimeStep no</code>) and its mesh made, or a <code>system/blockMeshDict</code> that makes it.</li>
+        <li>On each patch an input sets, a condition that takes a value or a gradient: <code>fixedValue</code>, <code>fixedGradient</code>, <code>mixed</code>, <code>externalCoupled</code> or <code>externalCoupledTemperature</code>. For heat flow through a wall, use <code>externalCoupledTemperature</code>: it gives the wall temperature, the heat flux into the fluid and a heat transfer coefficient.</li>
+    </ul>
+
+    <h2>Steps</h2>
+    <ol>
+        <li><b>Choose case folder…</b>, or <b>Use the heated bend sample</b> to try it. The window reads the solver, the time step, the patches and their groups, and each scalar field's condition on each patch.</li>
+        <li>Choose the inputs: the patch or group, the field, and whether Konjugate sets its value or its gradient, with the value it starts at. Choose the outputs: the patch or group, the field and the column OpenFOAM writes for it, and whether to take its area-weighted average, its total (value times area, such as watts from a heat flux), its minimum or its maximum. The window offers only what the patch's condition allows.</li>
+        <li>Say how many of the case's time steps make a window and how long to run. Konjugate's global step is set to that window, so the model's step stays a whole number of the case's time steps.</li>
+        <li><b>Open in canvas</b> opens a model of the OpenFOAM node and a small input node for each input, with its run settings chosen. Run it there, or connect it to the rest of your model. <b>Save as component…</b> saves it as a component file with a port for each input and output, which <b>Add › Component from file…</b> places in any model.</li>
+    </ol>
+
+    <h2>Good to know</h2>
+    <ul>
+        <li>A window costs at least a second, however fast the case is: OpenFOAM's coupling checks for its turn once a second. A run of a thousand windows takes 17 minutes at least. Choose windows as long as the coupling allows; the node's <code>windowSeconds</code> output says what each took.</li>
+        <li>The coupling is explicit: what Konjugate gives at a window's start holds through it, and what OpenFOAM gives back is from its end. A window too long for how fast the two sides change makes the loop lag or swing; a shorter window steadies it.</li>
+        <li>Each run starts the case from its start time, so its first windows may show it settling from its initial fields. Start from a converged state (copy it into the start folder) to skip that.</li>
+        <li>Each run works on a copy of the case in a temporary folder, so the case itself is never changed. When OpenFOAM stops with an error, the node says what it said and keeps the copy, with its log.</li>
+        <li>The case's state is its fields on disk, so the node declines checkpoints: a run cannot be continued or forked from one.</li>
+        <li>The node's settings are on its card in the canvas, under Program, and can be changed there.</li>
+    </ul>
+</main>
+</body>
+</html>

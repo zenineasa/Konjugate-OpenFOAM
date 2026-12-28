@@ -1,0 +1,80 @@
+<!doctype html>
+<!-- Copyright © 2026 Zenin Easa Panthakkalakath -->
+<!-- SPDX-License-Identifier: MPL-2.0 -->
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:">
+    <title>OpenFOAM</title>
+    <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+    <main class="openfoam">
+        <header class="intro">
+            <h1>OpenFOAM</h1>
+            <p>Make an OpenFOAM case a node of a Konjugate model: choose its folder, say which boundary values Konjugate sets and what OpenFOAM gives back, and open it in the canvas or save it as a component.</p>
+            <button type="button" class="link" id="helpButton">Getting started</button>
+        </header>
+
+        <section class="step" id="openfoamStep">
+            <h2><span class="number">1</span> OpenFOAM on this computer</h2>
+            <p class="status" id="openfoamStatus">Looking for OpenFOAM…</p>
+            <p class="status" id="pythonStatus"></p>
+            <p class="hint" id="openfoamHint" hidden>The node starts OpenFOAM's programs with an openfoam&lt;version&gt; command on the PATH Konjugate was started with (openfoam2512, from openfoam.com's packages), or the programs themselves when OpenFOAM's environment is set. Otherwise set the OpenFOAM command in step 4, such as a command that runs a line in a container. The window works without it; only a run needs it.</p>
+            <button type="button" id="checkButton">Check again</button>
+        </section>
+
+        <section class="step" id="caseStep">
+            <h2><span class="number">2</span> The case</h2>
+            <div class="actions">
+                <button type="button" class="primary" id="chooseFolderButton">Choose case folder…</button>
+                <button type="button" id="sampleButton">Use the heated bend sample</button>
+            </div>
+            <p class="status" id="caseStatus">No case chosen yet.</p>
+            <ul class="messages" id="caseMessages"></ul>
+        </section>
+
+        <section class="step" id="wiringStep" hidden>
+            <h2><span class="number">3</span> What Konjugate sets and what OpenFOAM gives back</h2>
+            <h3>Inputs <span class="hint">each a port in; sets a uniform value or gradient on a patch or a group of patches</span></h3>
+            <table class="rows" id="inputsTable">
+                <thead><tr><th>Use</th><th>Name</th><th>Patch or group</th><th>Field</th><th>Sets</th><th>Starts at</th><th></th></tr></thead>
+                <tbody></tbody>
+            </table>
+            <button type="button" id="addInputButton">Add an input</button>
+            <h3>Outputs <span class="hint">each a port out, read over the patches after each window</span></h3>
+            <table class="rows" id="outputsTable">
+                <thead><tr><th>Use</th><th>Name</th><th>Patch or group</th><th>Field</th><th>Column</th><th>Over the patches</th><th>Times</th><th>Unit</th><th></th></tr></thead>
+                <tbody></tbody>
+            </table>
+            <button type="button" id="addOutputButton">Add an output</button>
+            <p class="hint" id="caseFacts"></p>
+        </section>
+
+        <section class="step" id="runStep" hidden>
+            <h2><span class="number">4</span> The run</h2>
+            <div class="grid">
+                <label>Name <input type="text" id="nameField" maxlength="80"></label>
+                <label>Time steps per window <input type="number" id="windowStepsField" min="1" step="1" value="5"> <span class="hint" id="windowHint"></span></label>
+                <label>Run until <input type="number" id="runUntilField" min="0" step="any" value="1"> s <span class="hint" id="costHint"></span></label>
+                <label>Processes <input type="number" id="processesField" min="1" step="1" value="1"> <span class="hint">more needs system/decomposeParDict</span></label>
+                <label>Solver <input type="text" id="solverField" size="16"> <span class="hint">empty: the case's own</span></label>
+                <label>Keep run folders <input type="checkbox" id="keepRunsField"> <span class="hint">a run that fails is always kept</span></label>
+                <label class="wide">OpenFOAM command <input type="text" id="openfoamField" placeholder="Empty: the newest openfoam&lt;version&gt; found, with -c"> <span class="hint">given the program's line last</span></label>
+            </div>
+            <p class="hint">Each window, Konjugate and OpenFOAM take turns: the inputs a window starts with hold through it, and the outputs are what OpenFOAM gives at its end. A window costs at least a second, however fast the case is, so choose windows as long as the coupling allows. The case starts from its own start time, so its first windows may show it settling.</p>
+        </section>
+
+        <section class="step" id="buildStep" hidden>
+            <h2><span class="number">5</span> Use it</h2>
+            <div class="actions">
+                <button type="button" class="primary" id="openButton">Open in canvas</button>
+                <button type="button" id="saveButton">Save as component…</button>
+            </div>
+            <p class="status" id="buildStatus"></p>
+            <ul class="messages" id="buildMessages"></ul>
+        </section>
+    </main>
+    <script type="module" src="openfoam.mjs"></script>
+</body>
+</html>

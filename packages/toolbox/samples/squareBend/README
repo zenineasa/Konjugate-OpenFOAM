@@ -1,0 +1,17 @@
+Heated bend sample for the Konjugate OpenFOAM package
+=====================================================
+
+This case is derived from OpenFOAM's tutorial
+compressible/rhoPimpleFoam/RAS/externalCoupledSquareBendLiq (OpenFOAM v2512, openfoam.com), part of
+OpenFOAM, which is licensed under the GNU General Public License version 3 or later. This
+folder is therefore under the same licence; its text is in COPYING. The rest of the Konjugate OpenFOAM
+package is under the Mozilla Public License 2.0.
+
+Changes from the tutorial:
+- a coarser mesh (1,775 cells), so a window runs in well under a second;
+- its fields written once, at its end time of 0.5 s (the tutorial writes every 10 time steps);
+- the mesh is in constant/polyMesh, made with blockMesh and the tutorial's changeDictionary step, so
+  the case runs without its Allrun.pre;
+- the heated walls (inletWalls, in the group coupleGroup) use externalCoupledTemperature with
+  outputTemperature wall and htcRefTemperature cell, and the tutorial's external-solver scripts and
+  its externalCoupled function object are removed: Konjugate's OpenFOAM node writes its own.

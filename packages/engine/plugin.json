@@ -1,0 +1,27 @@
+{
+    "copyright": "Copyright © 2026 Zenin Easa Panthakkalakath",
+    "pluginId": "konjugate.openfoam",
+    "name": "OpenFOAM",
+    "version": "0.1.0",
+    "apiVersion": 1,
+    "contributes": [
+        {
+            "providerId": "konjugate.openfoam.case",
+            "name": "OpenFOAM case",
+            "providerKind": "computationalNode",
+            "apiVersion": 1,
+            "runtime": "python",
+            "entry": "openfoamNode.py",
+            "settings": [
+                { "key": "case", "label": "Case folder", "kind": "folder", "description": "The OpenFOAM case: system/controlDict, constant (with its mesh, or system/blockMeshDict to make one) and its start time's fields. Each run works on a copy of it." },
+                { "key": "inputs", "label": "Inputs", "kind": "text", "default": "", "description": "One per line or separated by \";\": name = <patch or group> <field>, with value (the default) or gradient after it, such as inletTemperature = inlet T. The patches' condition on the field must be fixedValue, fixedGradient, mixed, externalCoupled or externalCoupledTemperature." },
+                { "key": "outputs", "label": "Outputs", "kind": "text", "default": "", "description": "One per line or separated by \";\": name = <patch or group> <field> <column> <average, total, minimum or maximum>, with * scale unit after it if you like, such as heatFlow = coupleGroup T qDot total. Averages are weighted by face area; a total sums value times area." },
+                { "key": "solver", "label": "Solver", "kind": "text", "default": "", "description": "The solver to run. Empty: the application the case's controlDict names." },
+                { "key": "processes", "label": "Processes", "kind": "number", "default": 1, "description": "1, or the number of processes to run the solver on, with decomposePar and mpirun; the case needs system/decomposeParDict." },
+                { "key": "openfoam", "label": "OpenFOAM command", "kind": "text", "default": "", "description": "The command that runs an OpenFOAM program, given the program's line as its last argument, such as openfoam2512 -c. Empty: the newest openfoam<version> on the PATH, else the programs themselves." },
+                { "key": "keepRuns", "label": "Keep run folders", "kind": "choice", "default": "no", "choices": [{ "value": "no", "label": "No" }, { "value": "yes", "label": "Yes" }], "description": "yes keeps each run's copy of the case, with its fields and logs. A run OpenFOAM stops with an error is always kept." }
+            ]
+        }
+    ],
+    "permissions": []
+}

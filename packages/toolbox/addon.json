@@ -1,0 +1,54 @@
+{
+    "addonId": "konjugate.openfoam",
+    "name": "OpenFOAM",
+    "version": "0.1.0",
+    "apiVersion": 1,
+    "kind": "launcher",
+    "entry": "index.html",
+    "copyright": "Copyright © 2026 Zenin Easa Panthakkalakath",
+    "permissions": [
+        "data.import",
+        "model.open",
+        "component.save",
+        "pages.open"
+    ],
+    "requires": [
+        "pythonCheck",
+        "programCheck",
+        "folderInputs"
+    ],
+    "contributes": {
+        "toolstrip": [
+            {
+                "commandId": "openOpenfoam",
+                "label": "OpenFOAM",
+                "tooltip": "Make an OpenFOAM case a node of a Konjugate model",
+                "symbol": "≋",
+                "when": "always",
+                "contexts": []
+            }
+        ],
+        "importers": [
+            {
+                "importerId": "case",
+                "name": "OpenFOAM case",
+                "entry": "importers/case.mjs",
+                "guide": "gettingStarted",
+                "files": [
+                    {
+                        "role": "case",
+                        "label": "OpenFOAM case folder",
+                        "required": true,
+                        "folder": true,
+                        "include": ["system/*", "constant/*", "constant/polyMesh/boundary", "0/*", "0.orig/*"],
+                        "description": "The case's folder, holding system, constant and its start time's fields (0 or 0.orig). Its mesh's boundary is read if it has a mesh; its results are not read.",
+                        "sample": "samples/squareBend"
+                    }
+                ]
+            }
+        ],
+        "pages": [
+            { "pageId": "gettingStarted", "label": "Getting started", "entry": "help/gettingStarted.html" }
+        ]
+    }
+}
