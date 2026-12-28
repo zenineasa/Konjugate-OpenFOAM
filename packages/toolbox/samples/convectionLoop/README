@@ -1,0 +1,26 @@
+Convection loop sample for the Konjugate OpenFOAM package
+=========================================================
+
+The thermal convection loop of Wang, Singer and Bau (1992), "Controlling chaos in a thermal convection
+loop", Journal of Fluid Mechanics 237, 479-498, written as an OpenFOAM case for buoyantPimpleFoam. This
+folder is part of the Konjugate OpenFOAM package and under its licence, the Mozilla Public License 2.0.
+It is made by scripts/makeConvectionLoop.py, which writes it again with other settings.
+
+The loop:
+- a pipe 0.030 m across bent into a ring 0.760 m across, standing upright in the x-z plane, z up;
+- water, laminar, with a Boussinesq density (998 kg/m3, 4182 J/(kg K), 0.001 Pa s, conductivity
+  0.6 W/(m K), expansion 2.1e-4 1/K), starting still at 293.15 K;
+- its lower half (heatedWall) heated by a uniform flux, its upper half (cooledWall) held at 293.15 K;
+- an O-grid swept around the ring in twelve blocks of 30 degrees, 92,160 cells, made by blockMesh when a
+  run starts, so the folder holds no mesh;
+- a fixed time step of 0.05 s;
+- a probes function object reading T and U at the pipe's centre at 3, 6, 9 and 12 o'clock, which
+  Konjugate's OpenFOAM window offers as outputs.
+
+The heating is set as the heated wall's temperature gradient, which is the heat flux over the water's
+conductivity. The heated wall's area is 0.11251 m2, so each watt of heating is a gradient of
+1 / (0.6 x 0.11251) = 14.814 K/m; the gradient the case starts with, 10369.127 K/m, is 700 W.
+
+Left to itself at 700 W the flow turns one way, then the other, without settling, and the temperature
+difference across the loop (3 o'clock less 9 o'clock) swings by up to about 20 K, as in the paper's
+experiment.

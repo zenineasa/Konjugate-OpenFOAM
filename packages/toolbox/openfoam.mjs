@@ -109,6 +109,23 @@ function renderOutputs() {
         if (output.kind === 'window') {
             return make('tr', {}, [make('td', {}, [use]), make('td', {}, [key]), make('td', { colSpan: 5, textContent: 'Seconds the last window took' }), make('td', { textContent: 's' }), make('td')]);
         }
+        const remove = make('button', { type: 'button', className: 'link', textContent: 'Remove' });
+        remove.addEventListener('click', () => { state.outputs.splice(index, 1); renderOutputs(); changed(); });
+        const scale = numberField(output.scale);
+        scale.addEventListener('input', () => { output.scale = Number(scale.value); changed(); });
+        const unit = make('input', { type: 'text', value: output.unit, size: 6, placeholder: 'own' });
+        unit.addEventListener('input', () => { output.unit = unit.value.trim(); changed(); });
+        if (output.kind === 'probe') {
+            // A point inside the flow, in metres: the field's value in the cell that holds it.
+            const axes = output.point.map((value, axis) => {
+                const coordinate = make('input', { type: 'number', step: 'any', value: String(value), title: `${'xyz'[axis]} (m)`, className: 'coordinate' });
+                coordinate.addEventListener('input', () => { output.point[axis] = Number(coordinate.value); changed(); });
+                return coordinate;
+            });
+            const field = select(fieldNames(), output.field);
+            field.addEventListener('change', () => { output.field = field.value; changed(); });
+            return make('tr', {}, [make('td', {}, [use]), make('td', {}, [key]), make('td', { className: 'point' }, [make('span', { className: 'hint', textContent: 'point (m) ' }), ...axes]), make('td', {}, [field]), make('td', { colSpan: 2, className: 'hint', textContent: 'in the cell that holds the point' }), make('td', {}, [scale]), make('td', {}, [unit]), make('td', {}, [remove])]);
+        }
         const target = select(targetNames(), output.target, targetLabels());
         const field = select(fieldNames(), output.field);
         const columns = (choiceOf(output.target, output.field)?.columns ?? []).filter((column) => column !== 'area');
@@ -119,12 +136,6 @@ function renderOutputs() {
         column.addEventListener('change', () => { output.column = column.value; changed(); });
         const reduction = select(reductions, output.reduction);
         reduction.addEventListener('change', () => { output.reduction = reduction.value; changed(); });
-        const scale = numberField(output.scale);
-        scale.addEventListener('input', () => { output.scale = Number(scale.value); changed(); });
-        const unit = make('input', { type: 'text', value: output.unit, size: 6, placeholder: 'own' });
-        unit.addEventListener('input', () => { output.unit = unit.value.trim(); changed(); });
-        const remove = make('button', { type: 'button', className: 'link', textContent: 'Remove' });
-        remove.addEventListener('click', () => { state.outputs.splice(index, 1); renderOutputs(); changed(); });
         return make('tr', {}, [make('td', {}, [use]), make('td', {}, [key]), make('td', {}, [target]), make('td', {}, [field]), make('td', {}, [column]), make('td', {}, [reduction]), make('td', {}, [scale]), make('td', {}, [unit]), make('td', {}, [remove])]);
     }));
 }
@@ -233,6 +244,12 @@ element('addInputButton').addEventListener('click', () => {
 element('addOutputButton').addEventListener('click', () => {
     const first = state.read.choices[0];
     state.outputs.push({ key: freeKey(state.outputs, 'output'), label: '', target: first.target, field: first.field, column: first.columns.find((column) => column !== 'area') ?? 'value', reduction: 'average', scale: 1, unit: '', chosen: true });
+    renderOutputs();
+    changed();
+});
+element('addProbeButton').addEventListener('click', () => {
+    const field = fieldNames().includes('T') ? 'T' : fieldNames()[0];
+    state.outputs.push({ key: freeKey(state.outputs, 'probe'), label: '', kind: 'probe', point: [0, 0, 0], field, scale: 1, unit: '', chosen: true });
     renderOutputs();
     changed();
 });

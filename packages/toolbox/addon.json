@@ -59,6 +59,14 @@
                         "files": {
                             "case": "samples/squareBend"
                         }
+                    },
+                    {
+                        "sampleId": "convectionLoop",
+                        "label": "Convection loop",
+                        "description": "Water in an upright ring of pipe, heated from below and cooled from above, which flows one way, then the other, without settling: the thermal convection loop of Wang, Singer and Bau (1992), under the Mozilla Public License like the rest of the suite. The heated half's temperature gradient in (14.814 K/m for each watt of heating), the temperature at points inside the flow out.",
+                        "files": {
+                            "case": "samples/convectionLoop"
+                        }
                     }
                 ]
             }

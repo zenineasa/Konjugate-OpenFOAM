@@ -16,8 +16,8 @@ It installs as one suite, `konjugate.openfoam`: a plugin with the node program a
 Install the `.kjp` with **Install add-on or plugin** in Extensions, then press **OpenFOAM** on the toolstrip.
 
 1. The window looks for OpenFOAM on the PATH and for the providers' Python.
-2. **Choose case folder…**, or the **Heated bend** sample. It reads the solver, the time step, the patches and their groups, and each scalar field's condition on each patch.
-3. Choose the inputs and outputs. It offers a wall temperature in and the heat flow out on coupled walls, the temperature in on an inlet with a fixed value and the temperature out on an outlet, and offers only what each patch's condition allows.
+2. **Choose case folder…**, or a sample: **Heated bend**, or **Convection loop**, a ring of water heated from below whose flow turns one way, then the other, without settling. It reads the solver, the time step, the patches and their groups, and each scalar field's condition on each patch.
+3. Choose the inputs and outputs. It offers a wall temperature in and the heat flow out on coupled walls, the temperature in on an inlet with a fixed value, the temperature gradient in on a wall heated by a fixed one, the temperature out on an outlet and each scalar field at each point of the case's own probes, and offers only what each patch's condition allows. **Add a probe** reads a field at any other point inside the flow.
 4. Say how many of the case's time steps make a window and how long to run; the model's global step is set to that window.
 5. **Open in canvas** opens a model of the OpenFOAM node with a small input node for each input and its run settings chosen. **Save as component…** saves it as a component with a port for each input and output, which **Add › Component from file…** places in any model.
 
@@ -54,4 +54,4 @@ npm run check:real    # the heated bend through Konjugate's engine against OpenF
 
 ## License
 
-[Mozilla Public License 2.0](LICENSE), except the heated bend sample (`packages/toolbox/samples/squareBend`), which is derived from an OpenFOAM tutorial and is under the GNU General Public License version 3 or later, as its README and COPYING say. OpenFOAM itself is under the GPL and is not included; the node only starts its programs.
+[Mozilla Public License 2.0](LICENSE), the convection loop sample included, except the heated bend sample (`packages/toolbox/samples/squareBend`), which is derived from an OpenFOAM tutorial and is under the GNU General Public License version 3 or later, as its README and COPYING say. OpenFOAM itself is under the GPL and is not included; the node only starts its programs.

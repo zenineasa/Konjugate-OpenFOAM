@@ -156,6 +156,16 @@ export function readCase(texts) {
         fields.push({ name, conditions: patches.map((patch) => conditionOf(boundaryField, patch)) });
     }
     const decompose = texts['system/decomposeParDict'] === undefined ? null : parseDictionary(texts['system/decomposeParDict'], 'system/decomposeParDict');
+    // The points of the case's own probes function objects, which the window offers as outputs: each point with the fields it samples.
+    const probes = [];
+    for (const [name, entry] of Object.entries(control.functions ?? {})) {
+        if (!entry || typeof entry !== 'object' || Array.isArray(entry) || word(entry, 'type', '') !== 'probes') continue;
+        const sampled = (entry.fields?.[0] ?? []).filter((item) => typeof item === 'string');
+        for (const location of entry.probeLocations?.[0] ?? []) {
+            const point = Array.isArray(location) ? location.map(Number) : [];
+            if (point.length === 3 && point.every(Number.isFinite)) probes.push({ functionName: name, point, fields: sampled });
+        }
+    }
     return {
         application: word(control, 'application', ''),
         deltaT: number(control, 'deltaT', null),
@@ -163,7 +173,7 @@ export function readCase(texts) {
         startTime: number(control, 'startTime', 0),
         endTime: number(control, 'endTime', null),
         startFrom: word(control, 'startFrom', 'startTime'),
-        hasMesh, startFolder, patches, fields,
+        hasMesh, startFolder, patches, fields, probes,
         subdomains: decompose ? number(decompose, 'numberOfSubdomains', null) : null
     };
 }

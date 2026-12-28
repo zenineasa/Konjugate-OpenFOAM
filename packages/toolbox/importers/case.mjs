@@ -6,8 +6,9 @@
 //
 //   options.stage === 'read'   what the case holds (solver, time step, patches and their groups, each scalar field's condition on each) and
 //                              what the window should offer to begin with: a wall temperature in and a heat flow and wall temperature out on
-//                              coupled walls (externalCoupledTemperature), a temperature in on each inlet with a fixed value, and the
-//                              temperature out on each outlet.
+//                              coupled walls (externalCoupledTemperature), a temperature in on each inlet with a fixed value, a
+//                              temperature gradient in on each wall heated by a fixed one, the temperature out on each outlet, and each
+//                              scalar field at each point of the case's own probes function objects.
 //   otherwise                  a model of one OpenFOAM node, which runs the suite's own plugin program (konjugate.openfoam.case) at the
 //                              suite's version, with the inputs, outputs and run settings the window chose: a small input-port node for each
 //                              input, holding its start value, a state on the OpenFOAM node for each output, set by the program, and a run
@@ -29,7 +30,7 @@ const refused = (message) => ({ ok: false, report: { errors: [message], warnings
 // A lower camel case key from words, unique among `taken`.
 function keyFrom(words, taken) {
     const parts = String(words).replace(/[^A-Za-z0-9]+/g, ' ').trim().split(' ').filter(Boolean);
-    let key = parts.map((part, index) => (index ? part[0].toUpperCase() + part.slice(1) : part.toLowerCase())).join('') || 'value';
+    let key = parts.map((part, index) => (index ? part[0].toUpperCase() : part[0].toLowerCase()) + part.slice(1)).join('') || 'value';
     if (!/^[A-Za-z]/.test(key)) key = `v${key}`;
     let unique = key;
     for (let count = 2; taken.has(unique); count += 1) unique = `${key}${count}`;
@@ -42,15 +43,16 @@ const fieldUnit = (field) => ({ T: 'K', p: 'Pa', p_rgh: 'Pa' })[field] ?? '';
 export const inputUnit = (input) => (input.mode === 'value' ? fieldUnit(input.field) : '');
 export function outputUnit(output) {
     if (output.unit) return output.unit;
+    if (output.kind === 'probe') return output.scale === 1 ? fieldUnit(output.field) : '';
     if (output.column === 'qDot') return output.reduction === 'total' ? 'W' : 'W/m2';
     if (output.column === 'htc') return output.reduction === 'total' ? 'W/K' : 'W/(m2 K)';
     if (['value', 'refValue', 'Twall', 'Tfluid'].includes(output.column) && output.reduction !== 'total') return fieldUnit(output.field);
     return '';
 }
 
-// The uniform value a condition starts from (its value, else its refValue), or null.
-function uniformValue(condition) {
-    for (const key of ['value', 'refValue']) {
+// The uniform value a condition starts from (its value, else its refValue; or for a gradient, its gradient, else its refGradient), or null.
+function uniformValue(condition, mode = 'value') {
+    for (const key of mode === 'gradient' ? ['gradient', 'refGradient'] : ['value', 'refValue']) {
         const entry = condition?.[key];
         if (Array.isArray(entry) && entry[0] === 'uniform' && Number.isFinite(Number(entry[1]))) return Number(entry[1]);
     }
@@ -84,7 +86,7 @@ export function choicesFor(foamCase) {
                 target: target.name, field: field.name, type,
                 modes: type && conditions.every(Boolean) ? (inputModes[type] ?? []) : [],
                 columns: new Set(columns).size === 1 ? columns[0].split(' ') : [],
-                start: type ? uniformValue(conditions[0]) : null
+                start: type ? uniformValue(conditions[0], inputModes[type]?.length === 1 ? inputModes[type][0] : 'value') : null
             });
         }
     }
@@ -127,12 +129,28 @@ export function suggestions(foamCase) {
             outputs.push({ key: keyFrom(`${patch.name} temperature`, taken), label: `${patch.name}: temperature`, target: patch.name, field: 'T', column: 'value', reduction: 'average', scale: 1, unit: '' });
         }
     }
+    // A wall heated by a fixed gradient: its gradient in, which sets the heat it gives (the gradient times the fluid's conductivity).
+    for (const patch of foamCase.patches) {
+        if (patch.type !== 'wall' || typeOf(patch) !== 'fixedGradient') continue;
+        const gradient = uniformValue(condition(patch), 'gradient');
+        if (gradient) inputs.push({ key: keyFrom(`${patch.name} gradient`, taken), label: `${patch.name}: temperature gradient`, target: patch.name, field: 'T', mode: 'gradient', start: gradient });
+    }
+    // The case's own probes: each scalar field each samples, at each of its points.
+    const scalar = new Set(foamCase.fields.map((field) => field.name));
+    foamCase.probes.forEach((probe, index) => {
+        for (const field of probe.fields.filter((name) => scalar.has(name))) {
+            outputs.push({ key: keyFrom(`${field} probe ${index + 1}`, taken), label: `${field} at (${probe.point.join(', ')})`, kind: 'probe', point: probe.point, field, scale: 1, unit: '' });
+        }
+    });
     return { inputs, outputs };
 }
 
 // The node's settings text from the chosen inputs and outputs, in the program's own words.
 export const inputsText = (inputs) => inputs.map((input) => `${input.key} = ${input.target} ${input.field}${input.mode === 'gradient' ? ' gradient' : ''}`).join('\n');
-export const outputsText = (outputs) => outputs.map((output) => (output.kind === 'window' ? `${output.key} = window seconds` : `${output.key} = ${output.target} ${output.field} ${output.column} ${output.reduction}${output.scale !== 1 || output.unit ? ` * ${output.scale}${output.unit ? ` ${output.unit}` : ''}` : ''}`)).join('\n');
+const scaled = (output) => (output.scale !== 1 || output.unit ? ` * ${output.scale}${output.unit ? ` ${output.unit}` : ''}` : '');
+export const outputsText = (outputs) => outputs.map((output) => (output.kind === 'window' ? `${output.key} = window seconds`
+    : output.kind === 'probe' ? `${output.key} = probe ${output.point.join(' ')} ${output.field}${scaled(output)}`
+    : `${output.key} = ${output.target} ${output.field} ${output.column} ${output.reduction}${scaled(output)}`)).join('\n');
 
 // Each choice checked against the case, so a model is never built that the program would refuse when it starts.
 function checkedChoices(foamCase, choices) {
@@ -161,16 +179,23 @@ function checkedChoices(foamCase, choices) {
     const outputs = (choices.outputs ?? []).map((output) => {
         claim(output.key, 'An output');
         if (output.kind === 'window') return { key: output.key, label: String(output.label || output.key), kind: 'window' };
+        const scale = Number(output.scale ?? 1);
+        if (!Number.isFinite(scale)) problems.push(`${output.key}: its scale is not a number.`);
+        if (/[;\n*]/.test(String(output.unit ?? ''))) problems.push(`${output.key}: a unit has no ";", "*" or line break.`);
+        if (output.kind === 'probe') {
+            const point = Array.isArray(output.point) ? output.point.map(Number) : [];
+            if (point.length !== 3 || !point.every(Number.isFinite)) problems.push(`${output.key}: a probe's point is three numbers, x, y and z in metres.`);
+            if (!foamCase.fields.some((field) => field.name === output.field)) problems.push(`${output.key}: the case has no scalar field ${output.field} for a probe to read.`);
+            return { key: output.key, label: String(output.label || output.key), kind: 'probe', point, field: output.field, scale, unit: String(output.unit ?? '').trim() };
+        }
         const choice = choiceOf(output.target, output.field);
         if (!choice) problems.push(`${output.key}: the case has no patch or group ${output.target} with a field ${output.field}.`);
         else if (!choice.columns.includes(output.column)) problems.push(`${output.key}: OpenFOAM writes ${choice.columns.length ? choice.columns.join(', ') : 'different columns on its patches'} for ${output.field} on ${output.target}, not ${output.column}.`);
         if (!reductions.includes(output.reduction)) problems.push(`${output.key}: an output is the average, total, minimum or maximum over the patches.`);
-        const scale = Number(output.scale ?? 1);
-        if (!Number.isFinite(scale)) problems.push(`${output.key}: its scale is not a number.`);
-        if (/[;\n*]/.test(String(output.unit ?? ''))) problems.push(`${output.key}: a unit has no ";", "*" or line break.`);
         return { key: output.key, label: String(output.label || output.key), target: output.target, field: output.field, column: output.column, reduction: output.reduction, scale, unit: String(output.unit ?? '').trim() };
     });
     if (!outputs.some((output) => output.kind !== 'window')) problems.push('Choose at least one output, such as an outlet\'s temperature.');
+    if (outputs.some((output) => output.kind === 'probe') && !inputs.length && !outputs.some((output) => !output.kind)) problems.push('A probe is read when OpenFOAM hands over, which it does through a patch: choose at least one input or patch output too.');
     const run = { windowSteps: 5, runUntil: foamCase.endTime ?? 1, solver: '', processes: 1, openfoam: '', keepRuns: 'no', ...(choices.run ?? {}) };
     if (!Number.isInteger(run.windowSteps) || run.windowSteps < 1) problems.push('Time steps per window must be a whole number, at least 1.');
     if (!Number.isInteger(run.processes) || run.processes < 1) problems.push('Processes must be a whole number, at least 1.');

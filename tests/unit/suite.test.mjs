@@ -43,13 +43,13 @@ const suggestedChoices = (data, run = {}) => ({
     run: { windowSteps: 5, runUntil: 0.5, ...run }
 });
 
-test('the build is one suite Konjugate installs, its halves at its version, with the node program, the window and the GPL sample in its own folder', async (t) => {
+test('the build is one suite Konjugate installs, its halves at its version, with the node program, the window and the samples, the GPL one in its own folder', async (t) => {
     const { directory, archive, manifest } = await installed(t);
     const inspected = inspectPackageArchive(archive, { extension: '.kjp' });
     assert.equal(inspected.packageManifest.packageType, 'suite');
     assert.equal(inspected.packageManifest.packageId, 'konjugate.openfoam');
     assert.equal(inspected.packageManifest.version, version);
-    for (const path of ['plugin/openfoamNode.py', 'plugin/foamDictionary.py', 'addon/index.html', 'addon/openfoam.mjs', 'addon/importers/case.mjs', 'addon/importers/foamCase.mjs', 'addon/help/gettingStarted.html', 'addon/samples/squareBend/system/controlDict', 'addon/samples/squareBend/constant/polyMesh/boundary', 'addon/samples/squareBend/COPYING', 'addon/samples/squareBend/README', 'LICENSE']) {
+    for (const path of ['plugin/openfoamNode.py', 'plugin/foamDictionary.py', 'addon/index.html', 'addon/openfoam.mjs', 'addon/importers/case.mjs', 'addon/importers/foamCase.mjs', 'addon/help/gettingStarted.html', 'addon/samples/squareBend/system/controlDict', 'addon/samples/squareBend/constant/polyMesh/boundary', 'addon/samples/squareBend/COPYING', 'addon/samples/squareBend/README', 'addon/samples/convectionLoop/system/blockMeshDict', 'addon/samples/convectionLoop/system/controlDict', 'addon/samples/convectionLoop/0/T', 'addon/samples/convectionLoop/README', 'LICENSE']) {
         assert.ok(inspected.files[path], `${path} is in the suite.`);
     }
     assert.ok(!Object.keys(inspected.files).some((path) => path.includes('__pycache__')));
@@ -61,14 +61,49 @@ test('the build is one suite Konjugate installs, its halves at its version, with
     assert.deepEqual(JSON.parse(await readFile(join(directory, 'addons', 'konjugate.openfoam', version, 'package.json'), 'utf8')).suite, { packageId: 'konjugate.openfoam', version });
 });
 
-test('the window offers the sample the suite ships by name, and it is a case folder the importer reads', async (t) => {
+test('the window offers the samples the suite ships by name, and each is a case folder the importer reads', async (t) => {
     const { addonDirectory, run } = await installed(t);
     const manifest = JSON.parse(await readFile(join(addonDirectory, 'addon.json'), 'utf8'));
     assert.ok(manifest.requires.includes('namedSamples'));
     const samples = manifest.contributes.importers[0].samples;
-    assert.deepEqual(samples.map((sample) => [sample.sampleId, sample.label, sample.files.case]), [['squareBend', 'Heated bend', 'samples/squareBend']]);
+    assert.deepEqual(samples.map((sample) => [sample.sampleId, sample.label, sample.files.case]), [['squareBend', 'Heated bend', 'samples/squareBend'], ['convectionLoop', 'Convection loop', 'samples/convectionLoop']]);
     assert.match(samples[0].description, /GPL/, 'It says the sample is under the GPL.');
-    assert.equal((await run(join(addonDirectory, samples[0].files.case), { stage: 'read' })).ok, true);
+    assert.match(samples[1].description, /Mozilla Public License/);
+    for (const sample of samples) assert.equal((await run(join(addonDirectory, sample.files.case), { stage: 'read' })).ok, true, sample.sampleId);
+});
+
+test('a case\'s own probes are offered as outputs at their points, and a wall heated by a fixed gradient as a gradient in', async (t) => {
+    const { addonDirectory, run } = await installed(t);
+    const folder = join(addonDirectory, 'samples', 'convectionLoop');
+    const read = await run(folder, { stage: 'read' });
+    assert.equal(read.ok, true, JSON.stringify(read.report));
+    const { foamCase, suggested, choices } = read.data;
+    assert.equal(foamCase.application, 'buoyantPimpleFoam');
+    assert.equal(foamCase.hasMesh, false, 'The sample\'s mesh is made by blockMesh when a run starts.');
+    assert.deepEqual(foamCase.probes.map(({ point, fields }) => [point, fields]), [[[0.38, 0, 0], ['T', 'U']], [[0, 0, -0.38], ['T', 'U']], [[-0.38, 0, 0], ['T', 'U']], [[0, 0, 0.38], ['T', 'U']]]);
+    assert.deepEqual(suggested.inputs, [{ key: 'heatedWallGradient', label: 'heatedWall: temperature gradient', target: 'heatedWall', field: 'T', mode: 'gradient', start: 10369.127 }]);
+    assert.deepEqual(suggested.outputs.filter((output) => output.kind === 'probe').map(({ key, label, point, field }) => [key, label, point, field]), [
+        ['tProbe1', 'T at (0.38, 0, 0)', [0.38, 0, 0], 'T'], ['tProbe2', 'T at (0, 0, -0.38)', [0, 0, -0.38], 'T'],
+        ['tProbe3', 'T at (-0.38, 0, 0)', [-0.38, 0, 0], 'T'], ['tProbe4', 'T at (0, 0, 0.38)', [0, 0, 0.38], 'T']
+    ], 'U is a vector, which a probe output does not read.');
+    assert.equal(choices.find((choice) => choice.target === 'heatedWall' && choice.field === 'T').start, 10369.127, 'A fixed gradient starts from its gradient.');
+    assert.equal(choices.find((choice) => choice.target === 'cooledWall' && choice.field === 'T').start, 293.15);
+    const built = await run(folder, { name: 'Convection loop', ...suggestedChoices(read.data, { windowSteps: 20, runUntil: 600, processes: 4 }) });
+    assert.equal(built.ok, true, JSON.stringify(built.report));
+    const openfoam = built.document.nodes.find((node) => node.implementation);
+    assert.equal(openfoam.implementation.settings.inputs, 'heatedWallGradient = heatedWall T gradient');
+    assert.equal(openfoam.implementation.settings.outputs, 'tProbe1 = probe 0.38 0 0 T\ntProbe2 = probe 0 0 -0.38 T\ntProbe3 = probe -0.38 0 0 T\ntProbe4 = probe 0 0 0.38 T');
+    assert.deepEqual(openfoam.states.map(({ symbol, unit }) => [symbol, unit]), [['tProbe1', 'K'], ['tProbe2', 'K'], ['tProbe3', 'K'], ['tProbe4', 'K']]);
+    assert.deepEqual(built.document.nodes.find((node) => node.id === 2).states[0], { id: 101, name: 'heatedWall: temperature gradient', symbol: 'heatedWallGradient', initialValue: 10369.127, unit: '', kind: 'update' });
+    assert.deepEqual(built.document.component.ports.map(({ direction }) => direction), ['in', 'out', 'out', 'out', 'out']);
+    assert.deepEqual(built.document.runConfigurations[0], { id: 900, name: '20 time steps a window', globalTimeStep: 1, outputInterval: 1, targetTime: 600 });
+    const probe = suggested.outputs.find((output) => output.kind === 'probe');
+    const refused = async (options) => (await run(folder, options)).report.errors;
+    assert.deepEqual(await refused({ inputs: [], outputs: [probe] }), ['A probe is read when OpenFOAM hands over, which it does through a patch: choose at least one input or patch output too.']);
+    assert.deepEqual(await refused({ inputs: suggested.inputs, outputs: [{ ...probe, point: [0.38, 0] }] }), ['tProbe1: a probe\'s point is three numbers, x, y and z in metres.']);
+    assert.deepEqual(await refused({ inputs: suggested.inputs, outputs: [{ ...probe, field: 'U' }] }), ['tProbe1: the case has no scalar field U for a probe to read.']);
+    const scaled = await run(folder, { inputs: suggested.inputs, outputs: [{ ...probe, scale: 1, unit: 'kelvin' }, { ...probe, key: 'celsius', scale: 2 }] });
+    assert.equal(scaled.document.nodes.find((node) => node.implementation).implementation.settings.outputs, 'tProbe1 = probe 0.38 0 0 T * 1 kelvin\ncelsius = probe 0.38 0 0 T * 2');
 });
 
 test('the importer reads a case folder and offers the coupled wall, the inlet\'s temperature and the outlet\'s', async (t) => {
