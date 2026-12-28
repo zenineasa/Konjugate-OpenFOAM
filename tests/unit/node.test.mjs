@@ -101,6 +101,34 @@ test('each global step is one window of the case\'s time steps with the inputs t
     assert.match(field, /\n {4}inlet\n {4}\{\n {8}type {12}fixedValue;\n {8}value uniform 300\.0;\n {4}\}\n/);
 });
 
+test('a probe gives a field\'s value in the cell at its point at each window\'s end, read from OpenFOAM\'s probes, and what it cannot read is refused by name', async (t) => {
+    const steps = [step(0, { inletTemperature: 300, wallTemperature: 350 }), step(0.01, { inletTemperature: 320, wallTemperature: 350 })];
+    const outputs = 'outletTemperature = outlet T value average\nmiddle = probe 0.1 0 0.05 T\nscaled = probe -0.2 0.01 0 T * 2 K\nagain = probe 0.1 0 0.05 T';
+    const described = await drive(t, { describeOnly: true, settings: { ...coupled, outputs } });
+    assert.deepEqual(described.outputs, [['outletTemperature', 'K'], ['middle', 'K'], ['scaled', 'K'], ['again', 'K']]);
+    const answer = await drive(t, { steps, settings: { ...coupled, outputs, keepRuns: 'yes' } });
+    assert.equal(answer.error, undefined, answer.error);
+    let theta = 300;
+    answer.steps.forEach((values, index) => {
+        const { inletTemperature, wallTemperature } = steps[index].inputs;
+        theta = relaxed(theta, (inletTemperature + wallTemperature) / 2, 5);
+        close(values.middle, theta, `window ${index + 1}'s probe, at the window's end`);
+        close(values.scaled, 2 * theta, `window ${index + 1}'s scaled probe`);
+        assert.equal(values.again, values.middle, 'Two outputs of one point read one probe.');
+    });
+    const coupling = await readFile(join(answer.runFolder, 'system', 'konjugateCoupling'), 'utf8');
+    assert.ok(coupling.indexOf('konjugateProbes') < coupling.indexOf('konjugateCoupling\n{'), 'The probes run before the coupling hands over.');
+    assert.match(coupling, /probeLocations\s+\(\(0\.1 0\.0 0\.05\) \(-0\.2 0\.01 0\.0\)\);/, 'Each point once.');
+    for (const [settings, message] of [
+        [{ ...coupled, outputs: 'a = probe 1 2 T' }, /write a probe as "name = probe <x> <y> <z> <field>"/],
+        [{ ...coupled, outputs: 'a = probe 1 2 x T' }, /write a probe as "name = probe <x> <y> <z> <field>"/],
+        [{ inputs: '', outputs: 'a = probe 0 0 0 T' }, /at least one patch input or output/],
+        [{ ...coupled, outputs: 'a = probe 0 0 0 U' }, /U is a volVectorField; a probe reads a scalar field/],
+        [{ ...coupled, outputs: 'a = probe 0 0 0 nope' }, /probe a: the case has no field nope/],
+        [{ ...coupled, outputs: 'a = probe 5000 0 0 T' }, /probe a: the point \(5000\.0 0\.0 0\.0\) is outside the mesh/]
+    ]) assert.match((await drive(t, { steps: steps.slice(0, 1), settings })).error, message);
+});
+
 test('a patch that takes its condition from a group or a pattern is given the first inputs in an entry of its own, the rest left as they were', async (t) => {
     const folder = await caseCopy(t, async (copy) => {
         const path = join(copy, '0', 'T');

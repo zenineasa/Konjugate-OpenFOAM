@@ -12,7 +12,10 @@ fields give it. action=writeNow in the lock ends it after one more time step. It
 
 Its physics is a well-mixed fluid whose temperature theta relaxes towards the mean of the values the inputs set, with a time constant of 0.05 s, exactly over each time step: a patch an input sets reports
 that value, any other patch theta; a wall's heat flux is 100 W/m2K times its temperature over theta's. Every face has an area of 0.01 m2.
-blockMesh copies system/fakeBoundary into the mesh; decomposePar and createExternalCoupledPatchGeometry write what they would.
+blockMesh copies system/fakeBoundary into the mesh; decomposePar and createExternalCoupledPatchGeometry write what they would. A probes
+function object Konjugate adds writes, after each time step and before the coupling, a line of theta for each of its points into
+postProcessing/<name>/<start time>/<field>, as OpenFOAM v2512's probes do with fixedLocations; a point more than 1000 m from the origin
+is outside its mesh, and, as OpenFOAM writes a point it cannot find, is marked "# Not Found" and given -1e+300.
 
 FAKE_OPENFOAM_RECORD names a file each program appends a JSON line to (what it was asked, what it read); FAKE_OPENFOAM_FATAL_AT a
 simulated time at which the solver stops with a FOAM FATAL ERROR and a stack trace, as OpenFOAM does.
@@ -76,7 +79,13 @@ def write_geometry(comms, group):
 
 def solver(name, processes):
     control = foam.parse(open("system/controlDict").read(), "controlDict")
-    coupling = foam.parse(open("system/konjugateCoupling").read(), "konjugateCoupling")["konjugateCoupling"]
+    coupling_text = open("system/konjugateCoupling").read()
+    parsed = foam.parse(coupling_text, "konjugateCoupling")
+    coupling = parsed["konjugateCoupling"]
+    probes = parsed.get("konjugateProbes")
+    if probes:
+        assert coupling_text.index("konjugateProbes") < coupling_text.index("konjugateCoupling\n{"), "the probes run before the coupling"
+        assert foam.word(probes, "type") == "probes" and foam.word(probes, "writeInterval") == "1"
     assert foam.word(coupling, "type") == "externalCoupled"
     assert foam.word(coupling, "timeOut") == "0", "the node must turn the time-out off"
     assert not foam.switch(coupling, "initByExternal"), "with initByExternal OpenFOAM removes a lock the node gives before it first couples"
@@ -145,12 +154,33 @@ def solver(name, processes):
                             rows.append(f"{value!r} 0")
                 open(os.path.join(comms, group, f"{field}.out"), "w").write(header + "\n".join(rows) + "\n")
 
+    probe_files = []
+    if probes:
+        block = coupling_text[coupling_text.index("probeLocations"):]
+        block = block[:block.index(";")]
+        points = [[float(value) for value in match.split()] for match in re.findall(r"\(([^()]*)\)", block)]
+        found = [max(abs(value) for value in point) <= 1000 for point in points]
+        folder = os.path.join("postProcessing", "konjugateProbes", f"{foam.number(control, 'startTime', 0.0):g}")
+        os.makedirs(folder, exist_ok=True)
+        for field in foam.words(probes, "fields"):
+            path = os.path.join(folder, field)
+            with open(path, "w") as stream:
+                stream.write("".join(f"# Probe {index} ({' '.join(f'{value:g}' for value in point)}){'' if found[index] else '  # Not Found'}\n" for index, point in enumerate(points)))
+                stream.write("# Time" + "".join(f"{index:>16}" for index in range(len(points))) + "\n")
+            probe_files.append((path, found))
+
+    def write_probes():
+        for path, found in probe_files:
+            with open(path, "a") as stream:
+                stream.write(f"{now:<16g}" + "".join(f"{theta if inside else -1e300:<16.10g}" for inside in found) + "\n")
+
     def step():
         nonlocal theta, now
         now += delta_t
         target = sum(set_values.values()) / len(set_values) if set_values else theta
         theta = target + (theta - target) * math.exp(-delta_t / TAU)
         print(f"Time = {now:g}", flush=True)
+        write_probes()
         if fatal_at is not None and now >= fatal_at - 1e-12:
             print("\n--> FOAM FATAL ERROR: (openfoam-2512)\nMaximum number of iterations exceeded: 100\n\n    From Foam::scalar Foam::species::thermo::T()\n    in file thermo.C at line 76.\n\nFOAM exiting\n", flush=True)
             print("#0  Foam::error::printStack(Foam::Ostream&) at ??:?\n#1  Foam::sigFpe::sigHandler(int) at ??:?", flush=True)
