@@ -53,24 +53,26 @@ async function drive(t, script, { folder, environment = {} } = {}) {
 const coupled = { inputs: 'inletTemperature = inlet T; wallTemperature = coupleGroup T', outputs: 'outletTemperature = outlet T value average\nheatFlow = coupleGroup T qDot total\nhottest = coupleGroup T Twall maximum' };
 const step = (time, inputs, size = 0.01) => ({ time, step: size, inputs });
 
-test('its ports follow its settings, each with its unit, and windowSeconds; it declines checkpoints', async (t) => {
-    const answer = await drive(t, { describeOnly: true, settings: { ...coupled, outputs: `${coupled.outputs}\nflux = coupleGroup T qDot average\ninletGradient = inlet T snGrad average * 2 K/mm` } });
+test('its ports follow its settings, each with its unit, and the window\'s seconds when asked; it declines checkpoints', async (t) => {
+    const answer = await drive(t, { describeOnly: true, settings: { ...coupled, outputs: `${coupled.outputs}\nflux = coupleGroup T qDot average\ninletGradient = inlet T snGrad average * 2 K/mm\ntook = window seconds` } });
     assert.equal(answer.error, undefined);
     assert.deepEqual(answer.inputs, [['inletTemperature', 'K'], ['wallTemperature', 'K']]);
-    assert.deepEqual(answer.outputs, [['outletTemperature', 'K'], ['heatFlow', 'W'], ['hottest', 'K'], ['flux', 'W/m2'], ['inletGradient', 'K/mm'], ['windowSeconds', 's']]);
+    assert.deepEqual(answer.outputs, [['outletTemperature', 'K'], ['heatFlow', 'W'], ['hottest', 'K'], ['flux', 'W/m2'], ['inletGradient', 'K/mm'], ['took', 's']]);
+    assert.deepEqual((await drive(t, { describeOnly: true, settings: coupled })).outputs.map(([key]) => key), ['outletTemperature', 'heatFlow', 'hottest'], 'Not asked, no seconds.');
     assert.equal(answer.checkpoints, false);
     for (const [settings, message] of [
         [{ inputs: 'a = inlet', outputs: coupled.outputs }, /write an input as "name = <patch or group> <field>"/],
         [{ inputs: '', outputs: 'a = outlet T value mean' }, /average, total, minimum or maximum/],
         [{ inputs: '', outputs: '' }, /name at least one output/],
         [{ inputs: 'a = inlet T; b = inlet T', outputs: coupled.outputs }, /T on inlet is set by two inputs/],
-        [{ inputs: '', outputs: 'windowSeconds = outlet T value average' }, /"windowSeconds" is named twice/]
+        [{ inputs: '', outputs: 'took = window seconds' }, /name at least one output/],
+        [{ inputs: '', outputs: 'took = outlet T value average; took = window seconds' }, /"took" is named twice/]
     ]) assert.match((await drive(t, { describeOnly: true, settings })).error, message);
 });
 
 test('each global step is one window of the case\'s time steps with the inputs then, and the solver ends with writeNow', async (t) => {
     const steps = [step(0, { inletTemperature: 300, wallTemperature: 350 }), step(0.01, { inletTemperature: 310, wallTemperature: 350 }), step(0.02, { inletTemperature: 310, wallTemperature: 360 })];
-    const answer = await drive(t, { steps, settings: coupled });
+    const answer = await drive(t, { steps, settings: { ...coupled, outputs: `${coupled.outputs}\nwindowSeconds = window seconds` } });
     assert.equal(answer.error, undefined, answer.error);
     let theta = 300;
     answer.steps.forEach((outputs, index) => {

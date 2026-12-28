@@ -77,7 +77,8 @@ test('the importer reads a case folder and offers the coupled wall, the inlet\'s
     assert.deepEqual(suggested.inputs.map(({ key, target, field, mode, start }) => [key, target, field, mode, start]), [['wallTemperature', 'coupleGroup', 'T', 'value', 250], ['inletTemperature', 'inlet', 'T', 'value', 300]]);
     assert.deepEqual(suggested.outputs.map(({ key, target, column, reduction, chosen }) => [key, target, column, reduction, chosen !== false]), [
         ['wallHeatFlow', 'coupleGroup', 'qDot', 'total', true], ['wallHeatFlux', 'coupleGroup', 'qDot', 'average', false],
-        ['wallSurfaceTemperature', 'coupleGroup', 'Twall', 'average', false], ['outletTemperature', 'outlet', 'value', 'average', true]
+        ['wallSurfaceTemperature', 'coupleGroup', 'Twall', 'average', false], ['windowSeconds', undefined, undefined, undefined, false],
+        ['outletTemperature', 'outlet', 'value', 'average', true]
     ]);
     const wall = read.data.choices.find((choice) => choice.target === 'wall' && choice.field === 'T');
     assert.deepEqual(wall.modes, [], 'A group whose patches differ in condition cannot be set.');
@@ -90,6 +91,8 @@ test('the model it builds runs the suite\'s own plugin, with ports and a run con
     const { data } = await run(folder, { stage: 'read' });
     const choices = suggestedChoices(data, { windowSteps: 10, runUntil: 0.4, processes: 2, keepRuns: 'yes' });
     choices.outputs[0] = { ...choices.outputs[0], scale: 0.001, unit: 'kW' };
+    // The seconds each window took, asked for: a state of the node, not a port, since a fitted version cannot stand in for it.
+    choices.outputs.push({ ...data.suggested.outputs.find((output) => output.kind === 'window'), chosen: true });
     const built = await run(folder, { name: 'Heated bend', ...choices });
     assert.equal(built.ok, true, JSON.stringify(built.report));
     const { document } = built;
@@ -100,7 +103,7 @@ test('the model it builds runs the suite\'s own plugin, with ports and a run con
     );
     assert.deepEqual(openfoam.implementation.settings, {
         case: { path: folder }, inputs: 'wallTemperature = coupleGroup T\ninletTemperature = inlet T',
-        outputs: 'wallHeatFlow = coupleGroup T qDot total * 0.001 kW\noutletTemperature = outlet T value average', solver: '', processes: 2, openfoam: '', keepRuns: 'yes'
+        outputs: 'wallHeatFlow = coupleGroup T qDot total * 0.001 kW\noutletTemperature = outlet T value average\nwindowSeconds = window seconds', solver: '', processes: 2, openfoam: '', keepRuns: 'yes'
     });
     assert.deepEqual(document.nodes.find((node) => node.id === 3).states[0], { id: 102, name: 'inlet: temperature', symbol: 'inletTemperature', initialValue: 300, unit: 'K', kind: 'update' });
     assert.deepEqual(openfoam.implementation.bindings, [{ key: 'wallTemperature', kind: 'state', stateId: 101 }, { key: 'inletTemperature', kind: 'state', stateId: 102 }]);
@@ -122,8 +125,9 @@ test('choices the program would refuse are refused when the model is built, each
     assert.deepEqual(await refused({ inputs: [{ key: 'a', target: 'inlet', field: 'T', mode: 'gradient', start: 0 }] }), ['a: T on inlet is fixedValue, which takes a value, not a gradient.']);
     assert.deepEqual(await refused({ inputs: [{ key: 'a', target: 'wall', field: 'T', mode: 'value', start: 300 }] }), ['a: T on wall is set differently on its patches, which an input cannot set: it sets a fixedValue, fixedGradient, mixed, externalCoupled or externalCoupledTemperature condition.']);
     assert.deepEqual(await refused({ outputs: [{ ...outlet, column: 'qDot' }] }), ['outletTemperature: OpenFOAM writes value, snGrad, refValue, refGrad, valueFraction for T on outlet, not qDot.']);
-    assert.deepEqual(await refused({ outputs: [{ ...outlet, key: 'windowSeconds' }] }), ['windowSeconds is named twice: the node gives windowSeconds itself.']);
+    assert.deepEqual(await refused({ outputs: [outlet, { ...outlet, column: 'snGrad' }] }), ['outletTemperature is named twice.']);
     assert.deepEqual(await refused({ outputs: [] }), ['Choose at least one output, such as an outlet\'s temperature.']);
+    assert.deepEqual(await refused({ outputs: [{ key: 'took', kind: 'window' }] }), ['Choose at least one output, such as an outlet\'s temperature.'], 'The window\'s seconds alone are not an output of the case\'s.');
     assert.deepEqual(await refused({ run: { windowSteps: 1, runUntil: 1000 } }), ['Running until 1000 s takes 500000 windows, more than 100000: take more time steps per window or a shorter run.']);
     assert.deepEqual(await refused({ run: { windowSteps: 2.5 } }), ['Time steps per window must be a whole number, at least 1.']);
     // Cases it cannot couple.

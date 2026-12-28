@@ -15,6 +15,7 @@ average, a total, a minimum or a maximum over patches). The fields stay with Ope
     outputs     one per line or separated by ";":  outletTemperature = outlet T value average
                                                     heatFlow = coupleGroup T qDot total * 1 W
                                                     hottest = coupleGroup T Twall maximum
+                                                    took = window seconds   (the seconds the last window took)
     solver      the solver to run (empty: the controlDict's application)
     processes   1, or the number of processes to run it on (decomposePar and mpirun)
     openfoam    the command that runs an OpenFOAM program, given the program as its last argument (empty: an openfoam<version> on the PATH,
@@ -24,8 +25,8 @@ average, a total, a minimum or a maximum over patches). The fields stay with Ope
 A patch or group named by an input must have a fixedValue (a value), fixedGradient (a gradient), mixed, externalCoupled or
 externalCoupledTemperature condition on that field; any patch or group may be an output. Each window is a whole number of the case's time
 steps, its global step over its deltaT; the case's own time stepping must be fixed (adjustTimeStep no). OpenFOAM's externalCoupled waits at
-least a second between windows (its waitInterval), so a run costs a second a step at least: the node's windowSeconds output says what each
-window took. The case's state is its fields on disk, so this node declines checkpoints: a run cannot be continued or forked from one.
+least a second between windows (its waitInterval), so a run costs a second a step at least: an output "name = window seconds" says what
+each window took. The case's state is its fields on disk, so this node declines checkpoints: a run cannot be continued or forked from one.
 """
 
 import math
@@ -103,11 +104,18 @@ def parse_outputs(text, taken=()):
         key, _, rest = (part.strip() for part in entry.partition("="))
         main, star, scaling = rest.partition("*")
         words = main.split()
+        if KEY.match(key) and words == ["window", "seconds"] and not star:
+            # The seconds the last window took, wall-clock time: a measure of the run, which a fitted version of the node cannot stand in for.
+            if key in keys:
+                raise SettingsProblem(f'"{key}" is named twice')
+            keys.add(key)
+            outputs.append({"key": key, "kind": "window"})
+            continue
         if not KEY.match(key) or len(words) != 4 or not all(NAME.match(word) for word in words):
             raise SettingsProblem(f'"{entry}": write an output as "name = <patch or group> <field> <column> <average, total, minimum or maximum>"')
         if words[3] not in REDUCTIONS:
             raise SettingsProblem(f'"{entry}": an output is the {", ".join(REDUCTIONS[:-1])} or {REDUCTIONS[-1]} of a column over the patches')
-        if key in keys or key == "windowSeconds":
+        if key in keys:
             raise SettingsProblem(f'"{key}" is named twice')
         keys.add(key)
         scale, unit = 1.0, None
@@ -119,7 +127,7 @@ def parse_outputs(text, taken=()):
                 raise SettingsProblem(f'"{entry}": after "*" comes a number, and then a unit if it has one') from None
             unit = " ".join(parts[1:])
         outputs.append({"key": key, "group": words[0], "field": words[1], "column": words[2], "reduction": words[3], "scale": scale, "unit": unit})
-    if not outputs:
+    if not any(item.get("kind") != "window" for item in outputs):
         raise SettingsProblem('name at least one output, as "outletTemperature = outlet T value average"')
     return outputs
 
@@ -148,10 +156,12 @@ def read_settings(settings):
     if isinstance(processes, bool) or not isinstance(processes, (int, float)) or processes != int(processes) or processes < 1:
         raise SettingsProblem("processes must be a whole number, at least 1")
     inputs = parse_inputs(settings.get("inputs", ""))
+    outputs = parse_outputs(settings.get("outputs", ""), [item["key"] for item in inputs])
     return {
         "case": str(settings.get("case") or ""),
         "inputs": inputs,
-        "outputs": parse_outputs(settings.get("outputs", ""), [item["key"] for item in inputs]),
+        "outputs": [item for item in outputs if item.get("kind") != "window"],
+        "timing": [item["key"] for item in outputs if item.get("kind") == "window"],
         "solver": str(settings.get("solver") or "").strip(),
         "processes": int(processes),
         "openfoam": str(settings.get("openfoam") or "").strip(),
@@ -274,7 +284,7 @@ class OpenfoamNode(NodeProvider):
         config = read_settings(self.settings)
         inputs = [ScalarPort(item["key"], item["key"], unit_of_input(item)) for item in config["inputs"]]
         outputs = [ScalarPort(item["key"], item["key"], unit_of_output(item)) for item in config["outputs"]]
-        outputs.append(ScalarPort("windowSeconds", "Seconds the last window took", "s"))
+        outputs += [ScalarPort(key, "Seconds the last window took", "s") for key in config["timing"]]
         return NodeProviderDescription("konjugate.openfoam.case", "OpenFOAM case", inputs, outputs, checkpoints=False)
 
     # ---- before the run ----------------------------------------------------------------------------------------------------------------
@@ -314,7 +324,7 @@ class OpenfoamNode(NodeProvider):
         self.groups = self._check_groups(start)
         self.window_steps = None
         self.held = {item["key"]: 0.0 for item in config["outputs"]}
-        self.held["windowSeconds"] = 0.0
+        self.held.update({key: 0.0 for key in config["timing"]})
 
     def _start_time(self, case, control):
         """The start time's folder name, as startFrom says (0.orig serving for 0)."""
@@ -600,7 +610,8 @@ class OpenfoamNode(NodeProvider):
         self._read_outputs()
         for path in self._out_paths():
             os.remove(path)
-        self.held["windowSeconds"] = time.monotonic() - started
+        for key in self.config["timing"]:
+            self.held[key] = time.monotonic() - started
         for key, value in self.held.items():
             outputs.add_gradient(key, value)
 

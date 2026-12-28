@@ -92,6 +92,9 @@ export function choicesFor(foamCase) {
 }
 
 // What the window offers to begin with.
+// The seconds the last window took, offered unchosen: wall-clock time, which a fitted version of the node cannot stand in for.
+const windowOutput = (taken) => ({ key: keyFrom('window seconds', taken), label: 'Seconds the last window took', kind: 'window', chosen: false });
+
 export function suggestions(foamCase) {
     const taken = new Set();
     const inputs = [];
@@ -114,6 +117,7 @@ export function suggestions(foamCase) {
             outputs.push({ key: keyFrom(`${label}${columns[1] === 'Tfluid' ? 'fluid temperature' : 'surface temperature'}`, taken), label: `${target}: ${columns[1] === 'Tfluid' ? 'fluid' : 'surface'} temperature`, target, field: 'T', column: columns[1], reduction: 'average', scale: 1, unit: '', chosen: false });
         }
     }
+    outputs.push(windowOutput(taken));
     for (const patch of foamCase.patches) {
         if (patch.type !== 'patch') continue;
         const type = typeOf(patch);
@@ -128,15 +132,15 @@ export function suggestions(foamCase) {
 
 // The node's settings text from the chosen inputs and outputs, in the program's own words.
 export const inputsText = (inputs) => inputs.map((input) => `${input.key} = ${input.target} ${input.field}${input.mode === 'gradient' ? ' gradient' : ''}`).join('\n');
-export const outputsText = (outputs) => outputs.map((output) => `${output.key} = ${output.target} ${output.field} ${output.column} ${output.reduction}${output.scale !== 1 || output.unit ? ` * ${output.scale}${output.unit ? ` ${output.unit}` : ''}` : ''}`).join('\n');
+export const outputsText = (outputs) => outputs.map((output) => (output.kind === 'window' ? `${output.key} = window seconds` : `${output.key} = ${output.target} ${output.field} ${output.column} ${output.reduction}${output.scale !== 1 || output.unit ? ` * ${output.scale}${output.unit ? ` ${output.unit}` : ''}` : ''}`)).join('\n');
 
 // Each choice checked against the case, so a model is never built that the program would refuse when it starts.
 function checkedChoices(foamCase, choices) {
     const problems = [];
-    const keys = new Set(['windowSeconds']);
+    const keys = new Set();
     const claim = (key, what) => {
         if (typeof key !== 'string' || !keyPattern.test(key)) problems.push(`${what}: a name starts with a letter and has letters, digits and _ only ("${key}").`);
-        else if (keys.has(key)) problems.push(`${key} is named twice${key === 'windowSeconds' ? ': the node gives windowSeconds itself' : ''}.`);
+        else if (keys.has(key)) problems.push(`${key} is named twice.`);
         keys.add(key);
     };
     const options = choicesFor(foamCase);
@@ -156,6 +160,7 @@ function checkedChoices(foamCase, choices) {
     });
     const outputs = (choices.outputs ?? []).map((output) => {
         claim(output.key, 'An output');
+        if (output.kind === 'window') return { key: output.key, label: String(output.label || output.key), kind: 'window' };
         const choice = choiceOf(output.target, output.field);
         if (!choice) problems.push(`${output.key}: the case has no patch or group ${output.target} with a field ${output.field}.`);
         else if (!choice.columns.includes(output.column)) problems.push(`${output.key}: OpenFOAM writes ${choice.columns.length ? choice.columns.join(', ') : 'different columns on its patches'} for ${output.field} on ${output.target}, not ${output.column}.`);
@@ -165,7 +170,7 @@ function checkedChoices(foamCase, choices) {
         if (/[;\n*]/.test(String(output.unit ?? ''))) problems.push(`${output.key}: a unit has no ";", "*" or line break.`);
         return { key: output.key, label: String(output.label || output.key), target: output.target, field: output.field, column: output.column, reduction: output.reduction, scale, unit: String(output.unit ?? '').trim() };
     });
-    if (!outputs.length) problems.push('Choose at least one output, such as an outlet\'s temperature.');
+    if (!outputs.some((output) => output.kind !== 'window')) problems.push('Choose at least one output, such as an outlet\'s temperature.');
     const run = { windowSteps: 5, runUntil: foamCase.endTime ?? 1, solver: '', processes: 1, openfoam: '', keepRuns: 'no', ...(choices.run ?? {}) };
     if (!Number.isInteger(run.windowSteps) || run.windowSteps < 1) problems.push('Time steps per window must be a whole number, at least 1.');
     if (!Number.isInteger(run.processes) || run.processes < 1) problems.push('Processes must be a whole number, at least 1.');
@@ -199,13 +204,12 @@ export function buildDocument({ name, folder, suiteVersion, inputs, outputs, run
     const programOutputs = [];
     let stateId = 1001;
     for (const output of outputs) {
-        states.push({ id: stateId, name: output.label, symbol: output.key, initialValue: 0, unit: outputUnit(output), kind: 'update' });
+        const timing = output.kind === 'window';
+        states.push({ id: stateId, name: output.label, symbol: output.key, initialValue: 0, unit: timing ? 's' : outputUnit(output), kind: 'update' });
         programOutputs.push({ key: output.key, stateId, setsValue: true });
-        ports.push({ key: portKey++, stateId, direction: 'out' });
+        if (!timing) ports.push({ key: portKey++, stateId, direction: 'out' });
         stateId += 1;
     }
-    states.push({ id: stateId, name: 'Seconds the last window took', symbol: 'windowSeconds', initialValue: 0, unit: 's', kind: 'update' });
-    programOutputs.push({ key: 'windowSeconds', stateId, setsValue: true });
     nodes.push({
         id: 1, name, type: 'generic', position: [0, 0, 0], states, sourceTerms: [],
         implementation: {

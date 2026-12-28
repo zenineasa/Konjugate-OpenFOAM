@@ -106,6 +106,9 @@ function renderOutputs() {
         use.addEventListener('change', () => { output.chosen = use.checked; changed(); });
         const key = make('input', { type: 'text', value: output.key, size: 16 });
         key.addEventListener('input', () => { output.key = key.value.trim(); changed(); });
+        if (output.kind === 'window') {
+            return make('tr', {}, [make('td', {}, [use]), make('td', {}, [key]), make('td', { colSpan: 5, textContent: 'Seconds the last window took' }), make('td', { textContent: 's' }), make('td')]);
+        }
         const target = select(targetNames(), output.target, targetLabels());
         const field = select(fieldNames(), output.field);
         const columns = (choiceOf(output.target, output.field)?.columns ?? []).filter((column) => column !== 'area');

@@ -21,7 +21,7 @@ Install the `.kjp` with **Install add-on or plugin** in Extensions, then press *
 4. Say how many of the case's time steps make a window and how long to run; the model's global step is set to that window.
 5. **Open in canvas** opens a model of the OpenFOAM node with a small input node for each input and its run settings chosen. **Save as component…** saves it as a component with a port for each input and output, which **Add › Component from file…** places in any model.
 
-The node's settings stay on its card in the canvas (Program › Plugin program). Each run works on a copy of the case in a temporary folder and starts from the case's start time. A window costs at least a second, since OpenFOAM's coupling checks for its turn once a second; the node's `windowSeconds` output says what each took. The coupling is explicit: what Konjugate gives at a window's start holds through it. When OpenFOAM stops with an error, the node says what it said and keeps the run's folder with its log. The case's state is its fields on disk, so the node declines checkpoints: a run cannot be continued or forked from one.
+The node's settings stay on its card in the canvas (Program › Plugin program). Each run works on a copy of the case in a temporary folder and starts from the case's start time. A window costs at least a second, since OpenFOAM's coupling checks for its turn once a second; an output `name = window seconds` says what each took. The coupling is explicit: what Konjugate gives at a window's start holds through it. When OpenFOAM stops with an error, the node says what it said and keeps the run's folder with its log. The case's state is its fields on disk, so the node declines checkpoints: a run cannot be continued or forked from one.
 
 ## The node's settings
 
@@ -29,7 +29,7 @@ The node's settings stay on its card in the canvas (Program › Plugin program).
 |---|---|
 | Case folder | The case: `system/controlDict`, `constant` and its start time's fields. |
 | Inputs | One per line: `name = <patch or group> <field>`, with `value` (the default) or `gradient` after it, such as `inletTemperature = inlet T`. |
-| Outputs | One per line: `name = <patch or group> <field> <column> <average, total, minimum or maximum>`, with `* scale unit` after it if you like, such as `heatFlow = coupleGroup T qDot total`. The columns are those OpenFOAM's externalCoupled writes: `value` and `snGrad` for most conditions, with `refValue`, `refGrad` and `valueFraction` for mixed ones, and `Twall` (or `Tfluid`), `qDot` and `htc` for `externalCoupledTemperature`. The node also gives `windowSeconds`. |
+| Outputs | One per line: `name = <patch or group> <field> <column> <average, total, minimum or maximum>`, with `* scale unit` after it if you like, such as `heatFlow = coupleGroup T qDot total`. The columns are those OpenFOAM's externalCoupled writes: `value` and `snGrad` for most conditions, with `refValue`, `refGrad` and `valueFraction` for mixed ones, and `Twall` (or `Tfluid`), `qDot` and `htc` for `externalCoupledTemperature`. `name = window seconds` gives the seconds the last window took. |
 | Solver | The solver to run; empty runs the case's own application. |
 | Processes | 1, or the number of processes, with `decomposePar` and `mpirun`. |
 | OpenFOAM command | The command that runs an OpenFOAM line, given the line last; empty uses the newest `openfoam<version>` on the PATH with `-c`, else the programs themselves. |

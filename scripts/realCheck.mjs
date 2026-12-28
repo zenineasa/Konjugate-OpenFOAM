@@ -75,7 +75,7 @@ try {
     const read = await runImporter({ addonDirectory, importer, files, options: { stage: 'read' }, suite });
     assert.equal(read.ok, true, JSON.stringify(read.report));
     const inputs = read.data.suggested.inputs.map((input) => ({ ...input, start: input.key === 'wallTemperature' ? wallTemperature : inletAt(0) }));
-    const outputs = read.data.suggested.outputs.filter((output) => output.chosen !== false);
+    const outputs = read.data.suggested.outputs.filter((output) => output.chosen !== false || output.kind === 'window');
     const built = await runImporter({ addonDirectory, importer, files, options: { name: 'Heated bend', inputs, outputs, run: { windowSteps, runUntil, openfoam: command.join(' ') } }, suite });
     assert.equal(built.ok, true, JSON.stringify(built.report));
 
