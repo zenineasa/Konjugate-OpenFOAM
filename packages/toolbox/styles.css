@@ -26,6 +26,7 @@ body { margin: 0; background: var(--page); color: var(--text); }
 .messages .error { color: var(--error); }
 .messages .warning { color: var(--warning); }
 .actions { display: flex; gap: 8px; flex-wrap: wrap; }
+.samples { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-top: 10px; }
 button { font: inherit; padding: 5px 12px; border-radius: 6px; border: 1px solid var(--border); background: var(--surface); color: var(--text); cursor: pointer; }
 button.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
 button.link { border: none; background: none; color: var(--accent); padding: 0; }

@@ -204,11 +204,20 @@ element('chooseFolderButton').addEventListener('click', async () => {
     if (!answer.ok) { setStatus('caseStatus', answer.message, 'warning'); return; }
     if (answer.chosen) await readCase();
 });
-element('sampleButton').addEventListener('click', async () => {
-    const answer = await launcher.useSample(importerId);
-    if (!answer.ok) { setStatus('caseStatus', answer.message, 'warning'); return; }
-    await readCase();
-});
+// A button for each sample the suite ships (its manifest's samples), each saying what it is.
+function renderSamples(importer) {
+    const samples = importer?.samples ?? [];
+    element('samplesRow').hidden = !samples.length;
+    element('sampleButtons').replaceChildren(...samples.map((sample) => {
+        const button = make('button', { type: 'button', textContent: sample.label, title: sample.description, dataset: { sample: sample.sampleId } });
+        button.addEventListener('click', async () => {
+            const answer = await launcher.useSample(importerId, sample.sampleId);
+            if (!answer.ok) { setStatus('caseStatus', answer.message, 'warning'); return; }
+            await readCase();
+        });
+        return button;
+    }));
+}
 const freeKey = (list, base) => {
     const taken = new Set(list.map((item) => item.key));
     let key = base;
@@ -241,4 +250,5 @@ element('saveButton').addEventListener('click', async () => {
 
 check();
 const manifest = await launcher.getManifest();
+if (manifest.ok) renderSamples(manifest.importers?.find((importer) => importer.importerId === importerId));
 if (manifest.ok && manifest.files?.case?.length) await readCase();

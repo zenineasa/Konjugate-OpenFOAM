@@ -15,7 +15,8 @@
     "requires": [
         "pythonCheck",
         "programCheck",
-        "folderInputs"
+        "folderInputs",
+        "namedSamples"
     ],
     "contributes": {
         "toolstrip": [
@@ -40,15 +41,34 @@
                         "label": "OpenFOAM case folder",
                         "required": true,
                         "folder": true,
-                        "include": ["system/*", "constant/*", "constant/polyMesh/boundary", "0/*", "0.orig/*"],
-                        "description": "The case's folder, holding system, constant and its start time's fields (0 or 0.orig). Its mesh's boundary is read if it has a mesh; its results are not read.",
-                        "sample": "samples/squareBend"
+                        "include": [
+                            "system/*",
+                            "constant/*",
+                            "constant/polyMesh/boundary",
+                            "0/*",
+                            "0.orig/*"
+                        ],
+                        "description": "The case's folder, holding system, constant and its start time's fields (0 or 0.orig). Its mesh's boundary is read if it has a mesh; its results are not read."
+                    }
+                ],
+                "samples": [
+                    {
+                        "sampleId": "squareBend",
+                        "label": "Heated bend",
+                        "description": "Flow through a square duct with a bend and heated walls, coarsened from an OpenFOAM tutorial and under its licence, the GPL (its README says so): the heated walls' temperature and the inlet's in, the heat the walls give out.",
+                        "files": {
+                            "case": "samples/squareBend"
+                        }
                     }
                 ]
             }
         ],
         "pages": [
-            { "pageId": "gettingStarted", "label": "Getting started", "entry": "help/gettingStarted.html" }
+            {
+                "pageId": "gettingStarted",
+                "label": "Getting started",
+                "entry": "help/gettingStarted.html"
+            }
         ]
     }
 }

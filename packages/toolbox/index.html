@@ -28,7 +28,10 @@
             <h2><span class="number">2</span> The case</h2>
             <div class="actions">
                 <button type="button" class="primary" id="chooseFolderButton">Choose case folder…</button>
-                <button type="button" id="sampleButton">Use the heated bend sample</button>
+            </div>
+            <div class="samples" id="samplesRow" hidden>
+                <span class="hint">Or try a sample:</span>
+                <span class="actions" id="sampleButtons"></span>
             </div>
             <p class="status" id="caseStatus">No case chosen yet.</p>
             <ul class="messages" id="caseMessages"></ul>

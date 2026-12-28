@@ -16,7 +16,7 @@ It installs as one suite, `konjugate.openfoam`: a plugin with the node program a
 Install the `.kjp` with **Install add-on or plugin** in Extensions, then press **OpenFOAM** on the toolstrip.
 
 1. The window looks for OpenFOAM on the PATH and for the providers' Python.
-2. **Choose case folder…**, or **Use the heated bend sample**. It reads the solver, the time step, the patches and their groups, and each scalar field's condition on each patch.
+2. **Choose case folder…**, or the **Heated bend** sample. It reads the solver, the time step, the patches and their groups, and each scalar field's condition on each patch.
 3. Choose the inputs and outputs. It offers a wall temperature in and the heat flow out on coupled walls, the temperature in on an inlet with a fixed value and the temperature out on an outlet, and offers only what each patch's condition allows.
 4. Say how many of the case's time steps make a window and how long to run; the model's global step is set to that window.
 5. **Open in canvas** opens a model of the OpenFOAM node with a small input node for each input and its run settings chosen. **Save as component…** saves it as a component with a port for each input and output, which **Add › Component from file…** places in any model.

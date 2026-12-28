@@ -56,9 +56,19 @@ test('the build is one suite Konjugate installs, its halves at its version, with
     const plugin = JSON.parse(await readFile(join(directory, 'plugins', 'konjugate.openfoam', version, 'plugin.json'), 'utf8'));
     assert.equal(plugin.version, version);
     assert.equal(settingDeclarationProblem(plugin.contributes[0]), null);
-    assert.deepEqual(manifest.requires, ['pythonCheck', 'programCheck', 'folderInputs']);
+    assert.deepEqual(manifest.requires, ['pythonCheck', 'programCheck', 'folderInputs', 'namedSamples']);
     assert.doesNotThrow(() => validateAddonManifest(manifest));
     assert.deepEqual(JSON.parse(await readFile(join(directory, 'addons', 'konjugate.openfoam', version, 'package.json'), 'utf8')).suite, { packageId: 'konjugate.openfoam', version });
+});
+
+test('the window offers the sample the suite ships by name, and it is a case folder the importer reads', async (t) => {
+    const { addonDirectory, run } = await installed(t);
+    const manifest = JSON.parse(await readFile(join(addonDirectory, 'addon.json'), 'utf8'));
+    assert.ok(manifest.requires.includes('namedSamples'));
+    const samples = manifest.contributes.importers[0].samples;
+    assert.deepEqual(samples.map((sample) => [sample.sampleId, sample.label, sample.files.case]), [['squareBend', 'Heated bend', 'samples/squareBend']]);
+    assert.match(samples[0].description, /GPL/, 'It says the sample is under the GPL.');
+    assert.equal((await run(join(addonDirectory, samples[0].files.case), { stage: 'read' })).ok, true);
 });
 
 test('the importer reads a case folder and offers the coupled wall, the inlet\'s temperature and the outlet\'s', async (t) => {
