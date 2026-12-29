@@ -9,7 +9,11 @@
 // at a set time, the power setting the heated wall's gradient (14.814 K/m for each watt: the heat flux over the water's conductivity).
 //
 //   node scripts/runConvectionLoop.mjs [--until s] [--switch-on s] [--gain W/K] [--power W] [--steady K] [--limit W] [--window steps]
-//                                      [--processes n] [--out folder]
+//                                      [--processes n] [--either-direction] [--out folder]
+//
+// The paper's law holds the flow in the direction it was in when the controller was switched on; ΔT̄ is that direction's average. With
+// --either-direction the law reads |ΔT3-9| in place of ΔT3-9, so it holds the flow in whichever direction it takes at the switch, which a
+// chaotic run's start cannot be told in advance.
 //
 // It writes, to --out (by default ./convectionLoopRun): convectionLoop.kjt, the model as the canvas would save it (its OpenFOAM node naming
 // the suite's plugin and the case folder), and run.csv, a line a window: time, the four probes' temperatures, ΔT3-9, the heater's power and
@@ -29,7 +33,7 @@ const { values: options } = parseArgs({
     options: {
         until: { type: 'string', default: '1800' }, 'switch-on': { type: 'string', default: '600' }, gain: { type: 'string', default: '-39' },
         power: { type: 'string', default: '700' }, steady: { type: 'string', default: '7' }, limit: { type: 'string', default: '1400' },
-        window: { type: 'string', default: '20' }, processes: { type: 'string', default: '4' }, out: { type: 'string', default: 'convectionLoopRun' }
+        window: { type: 'string', default: '20' }, 'either-direction': { type: 'boolean', default: false }, processes: { type: 'string', default: '4' }, out: { type: 'string', default: 'convectionLoopRun' }
     }
 });
 const number = (key) => {
@@ -58,7 +62,7 @@ function checked(latex, bindings) {
 }
 
 // The model the window builds, with the Sensor, the Heater, the controller's parameters and the four relationships added.
-export function controlledLoop(document, { switchOn, gain, power, steady, limit }) {
+export function controlledLoop(document, { switchOn, gain, power, steady, limit, eitherDirection = false }) {
     const openfoam = document.nodes.find((node) => node.implementation);
     const stateOf = (key) => openfoam.implementation.outputs.find((output) => output.key === key).stateId;
     const gradientNode = document.nodes.find((node) => node.states[0]?.symbol === 'heatedWallGradient');
@@ -99,7 +103,7 @@ export function controlledLoop(document, { switchOn, gain, power, steady, limit 
         edge(30, '3 o\'clock', at3, { nodeId: 10, stateId: 11 }, '\\mathrm{sourceT}', []),
         edge(31, '9 o\'clock', at9, { nodeId: 10, stateId: 11 }, '-\\mathrm{sourceT}', []),
         edge(32, 'Controller', { nodeId: 10, stateId: 11, symbol: 'sourceD' }, { nodeId: 20, stateId: 21 },
-            '\\min\\left(\\max\\left(\\mathrm{power}+\\mathrm{gain}\\,\\left(\\mathrm{sourceD}-\\mathrm{steady}\\right),0\\right),\\mathrm{heaterLimit}\\right)',
+            `\\min\\left(\\max\\left(\\mathrm{power}+\\mathrm{gain}\\,\\left(${eitherDirection ? '\\left|\\mathrm{sourceD}\\right|' : '\\mathrm{sourceD}'}-\\mathrm{steady}\\right),0\\right),\\mathrm{heaterLimit}\\right)`,
             [shared.power, shared.gain, shared.steady, shared.limit]),
         edge(33, 'Heating', { nodeId: 20, stateId: 21, symbol: 'sourceQ' }, { nodeId: gradientNode.id, stateId: gradientNode.states[0].id },
             '\\mathrm{perWatt}\\,\\mathrm{sourceQ}', [shared.perWatt])
@@ -140,7 +144,7 @@ if (process.argv[1] && import.meta.filename === resolve(process.argv[1])) {
     const run = { windowSteps, runUntil: until, processes: number('processes'), keepRuns: 'yes', openfoam: process.env.OPENFOAM_COMMAND ?? '' };
     const built = await runImporter({ addonDirectory, importer, files, options: { name: 'Convection loop', inputs: read.data.suggested.inputs, outputs, run }, suite });
     if (!built.ok) throw new Error(JSON.stringify(built.report));
-    const document = controlledLoop(built.document, { switchOn: number('switch-on'), gain: number('gain'), power: number('power'), steady: number('steady'), limit: number('limit') });
+    const document = controlledLoop(built.document, { switchOn: number('switch-on'), gain: number('gain'), power: number('power'), steady: number('steady'), limit: number('limit'), eitherDirection: options['either-direction'] });
     await writeFile(join(out, 'convectionLoop.kjt'), await encodeProjectFile(`${JSON.stringify(document, null, 4)}\n`));
     const { component: _ports, ...model } = JSON.parse(await resolveInstalledPlugins(document, { pluginDirectory: directory, projectDirectory: directory }));
     const projectPath = join(directory, 'convectionLoop.kjt');
