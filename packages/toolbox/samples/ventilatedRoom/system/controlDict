@@ -1,0 +1,161 @@
+FoamFile
+{
+    version 2.0;
+    format ascii;
+    class dictionary;
+    object controlDict;
+}
+application buoyantPimpleFoam;
+startFrom startTime;
+startTime 0;
+stopAt endTime;
+endTime 400;
+deltaT 0.03;
+writeControl runTime;
+writeInterval 100;
+purgeWrite 0;
+writeFormat binary;
+writePrecision 8;
+timeFormat general;
+runTimeModifiable true;
+adjustTimeStep no;
+functions
+{
+    probes
+    {
+        type probes;
+        libs (sampling);
+        writeControl timeStep;
+        writeInterval 10;
+        fields (T U);
+        probeLocations
+        (
+            (1.22 1.22 1.5)
+            (0.01 1.22 1.22)
+            (2.15 1.22 0.95)
+            (0.3 1.22 1)
+            (2.43 1.22 1.22)
+        );
+    }
+    roomAverage
+    {
+        type volFieldValue;
+        libs (fieldFunctionObjects);
+        writeControl timeStep;
+        writeInterval 10;
+        writeFields false;
+        regionType all;
+        operation volAverage;
+        fields (T);
+    }
+    occupiedAverage
+    {
+        $roomAverage;
+        regionType cellZone;
+        name occupied;
+    }
+    averages
+    {
+        type fieldAverage;
+        libs (fieldFunctionObjects);
+        timeStart 300;
+        writeControl writeTime;
+        fields
+        (
+            T { mean on; prime2Mean off; base time; }
+            U { mean on; prime2Mean off; base time; }
+        );
+    }
+    lines
+    {
+        type sets;
+        libs (sampling);
+        writeControl writeTime;
+        setFormat raw;
+        interpolationScheme cellPoint;
+        fields (TMean UMean);
+        sets
+        {
+            position1
+            {
+                type uniform;
+                axis z;
+                start (0.2286 1.2192 0.005);
+                end (0.2286 1.2192 2.435);
+                nPoints 60;
+            }
+            position2
+            {
+                type uniform;
+                axis z;
+                start (0.6858 1.2192 1.22);
+                end (0.6858 1.2192 2.435);
+                nPoints 60;
+            }
+            position3
+            {
+                type uniform;
+                axis z;
+                start (1.143 1.2192 1.22);
+                end (1.143 1.2192 2.435);
+                nPoints 60;
+            }
+            position4
+            {
+                type uniform;
+                axis z;
+                start (1.6002 1.2192 1.22);
+                end (1.6002 1.2192 2.435);
+                nPoints 60;
+            }
+            position5
+            {
+                type uniform;
+                axis z;
+                start (2.0574 1.2192 0.005);
+                end (2.0574 1.2192 2.435);
+                nPoints 60;
+            }
+            position6
+            {
+                type uniform;
+                axis z;
+                start (1.2192 0.2286 0.005);
+                end (1.2192 0.2286 2.435);
+                nPoints 60;
+            }
+            position7
+            {
+                type uniform;
+                axis z;
+                start (1.2192 0.6858 1.22);
+                end (1.2192 0.6858 2.435);
+                nPoints 60;
+            }
+            position8
+            {
+                type uniform;
+                axis z;
+                start (1.2192 1.143 1.22);
+                end (1.2192 1.143 2.435);
+                nPoints 60;
+            }
+            position9
+            {
+                type uniform;
+                axis z;
+                start (1.2192 1.6002 1.22);
+                end (1.2192 1.6002 2.435);
+                nPoints 60;
+            }
+            position10
+            {
+                type uniform;
+                axis z;
+                start (1.2192 2.0574 0.005);
+                end (1.2192 2.0574 2.435);
+                nPoints 60;
+            }
+        }
+    }
+}

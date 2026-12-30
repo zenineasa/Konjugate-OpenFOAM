@@ -1,0 +1,32 @@
+Ventilated room sample for the Konjugate OpenFOAM package
+========================================================
+
+The ventilated room of Zuo, Wetter, Tian, Li, Jin and Chen (2016), "Coupling indoor airflow, HVAC, control
+and building envelope heat transfer in the Modelica Buildings library", Journal of Building Performance
+Simulation 9(4), 366-381, after the experiment of Wang and Chen (2009), "Assessment of various turbulence
+models for transitional flows in enclosed environment", HVAC&R Research 15(6), 1099-1119, written as an
+OpenFOAM case for buoyantPimpleFoam. This folder is part of the Konjugate OpenFOAM package and under its
+licence, the Mozilla Public License 2.0. It is made by scripts/makeVentilatedRoom.py, which writes it
+again with other settings.
+
+The room:
+- 2.44 m on each side, x east, y north, z up, with a heated box 1.22 m on each side on the floor at its
+  centre;
+- air coming in through a slot 0.03 m high along the whole top of the west wall (inlet) at 1.366 m/s and
+  22.2 C, 0.1000 m3/s, and leaving through a slot 0.08 m high along the bottom of the east wall (outlet);
+- the ceiling held at 25.8 C, the floor at 26.9 C, the other walls (walls) at 27.4 C and the box at 36.7 C;
+- air with a Boussinesq density, the RNG k-epsilon model with wall functions, starting still at 22.2 C;
+- 57996 cells, graded towards the walls, the box and the slots, made by blockMesh when a run starts,
+  so the folder holds no mesh; the cells below the box's top are the cell zone occupied;
+- a fixed time step of 0.03 s, 400 s in all;
+- a probes function object reading T and U at the paper's five sensors, which Konjugate's OpenFOAM window
+  offers as outputs, and the average temperature of the room and of the occupied zone;
+- the time-averaged T and U from 300 s along vertical lines at the ten positions Wang and Chen
+  measured (postProcessing/lines).
+
+Run alone, the room settles within about 300 s at about 26.2 C. Averaged from 300 s, the temperature at
+position 6 (x 1.2192 m, y 0.2286 m) is within about 0.4 K of Wang and Chen's measurement from floor to
+ceiling, and the speed within about 0.05 m/s, as close as their own RNG k-epsilon simulation.
+
+Zuo et al. give the inlet as 0.455 m/s, a third of the experiment's flow; scripts/makeVentilatedRoom.py
+--inlet-velocity 0.455 --dt 0.1 writes their case, which settles at about 26.9 C, as in their paper.

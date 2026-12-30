@@ -49,7 +49,7 @@ test('the build is one suite Konjugate installs, its halves at its version, with
     assert.equal(inspected.packageManifest.packageType, 'suite');
     assert.equal(inspected.packageManifest.packageId, 'konjugate.openfoam');
     assert.equal(inspected.packageManifest.version, version);
-    for (const path of ['plugin/openfoamNode.py', 'plugin/foamDictionary.py', 'addon/index.html', 'addon/openfoam.mjs', 'addon/importers/case.mjs', 'addon/importers/foamCase.mjs', 'addon/help/gettingStarted.html', 'addon/samples/squareBend/system/controlDict', 'addon/samples/squareBend/constant/polyMesh/boundary', 'addon/samples/squareBend/COPYING', 'addon/samples/squareBend/README', 'addon/samples/convectionLoop/system/blockMeshDict', 'addon/samples/convectionLoop/system/controlDict', 'addon/samples/convectionLoop/0/T', 'addon/samples/convectionLoop/README', 'LICENSE']) {
+    for (const path of ['plugin/openfoamNode.py', 'plugin/foamDictionary.py', 'addon/index.html', 'addon/openfoam.mjs', 'addon/importers/case.mjs', 'addon/importers/foamCase.mjs', 'addon/help/gettingStarted.html', 'addon/samples/squareBend/system/controlDict', 'addon/samples/squareBend/constant/polyMesh/boundary', 'addon/samples/squareBend/COPYING', 'addon/samples/squareBend/README', 'addon/samples/convectionLoop/system/blockMeshDict', 'addon/samples/convectionLoop/system/controlDict', 'addon/samples/convectionLoop/0/T', 'addon/samples/convectionLoop/README', 'addon/samples/ventilatedRoom/system/blockMeshDict', 'addon/samples/ventilatedRoom/0/T', 'addon/samples/ventilatedRoom/README', 'LICENSE']) {
         assert.ok(inspected.files[path], `${path} is in the suite.`);
     }
     assert.ok(!Object.keys(inspected.files).some((path) => path.includes('__pycache__')));
@@ -66,9 +66,10 @@ test('the window offers the samples the suite ships by name, and each is a case 
     const manifest = JSON.parse(await readFile(join(addonDirectory, 'addon.json'), 'utf8'));
     assert.ok(manifest.requires.includes('namedSamples'));
     const samples = manifest.contributes.importers[0].samples;
-    assert.deepEqual(samples.map((sample) => [sample.sampleId, sample.label, sample.files.case]), [['squareBend', 'Heated bend', 'samples/squareBend'], ['convectionLoop', 'Convection loop', 'samples/convectionLoop']]);
+    assert.deepEqual(samples.map((sample) => [sample.sampleId, sample.label, sample.files.case]), [['squareBend', 'Heated bend', 'samples/squareBend'], ['convectionLoop', 'Convection loop', 'samples/convectionLoop'], ['ventilatedRoom', 'Ventilated room', 'samples/ventilatedRoom']]);
     assert.match(samples[0].description, /GPL/, 'It says the sample is under the GPL.');
     assert.match(samples[1].description, /Mozilla Public License/);
+    assert.match(samples[2].description, /Mozilla Public License/);
     for (const sample of samples) assert.equal((await run(join(addonDirectory, sample.files.case), { stage: 'read' })).ok, true, sample.sampleId);
 });
 
@@ -104,6 +105,33 @@ test('a case\'s own probes are offered as outputs at their points, and a wall he
     assert.deepEqual(await refused({ inputs: suggested.inputs, outputs: [{ ...probe, field: 'U' }] }), ['tProbe1: the case has no scalar field U for a probe to read.']);
     const scaled = await run(folder, { inputs: suggested.inputs, outputs: [{ ...probe, scale: 1, unit: 'kelvin' }, { ...probe, key: 'celsius', scale: 2 }] });
     assert.equal(scaled.document.nodes.find((node) => node.implementation).implementation.settings.outputs, 'tProbe1 = probe 0.38 0 0 T * 1 kelvin\ncelsius = probe 0.38 0 0 T * 2');
+});
+
+test('the ventilated room offers the inlet\'s temperature in, the box\'s and the walls\' to choose, and the paper\'s five sensors out', async (t) => {
+    const { addonDirectory, run } = await installed(t);
+    const folder = join(addonDirectory, 'samples', 'ventilatedRoom');
+    const read = await run(folder, { stage: 'read' });
+    assert.equal(read.ok, true, JSON.stringify(read.report));
+    const { foamCase, targets, suggested, choices } = read.data;
+    assert.equal(foamCase.application, 'buoyantPimpleFoam');
+    assert.equal(foamCase.deltaT, 0.03);
+    assert.equal(foamCase.hasMesh, false, 'The sample\'s mesh is made by blockMesh when a run starts.');
+    assert.deepEqual(targets.map(({ name }) => name), ['inlet', 'outlet', 'ceiling', 'floor', 'walls', 'box']);
+    assert.deepEqual(suggested.inputs, [{ key: 'inletTemperature', label: 'inlet: temperature', target: 'inlet', field: 'T', mode: 'value', start: 295.35 }]);
+    assert.deepEqual(suggested.outputs.filter((output) => output.kind === 'probe').map(({ key, point }) => [key, point]), [
+        ['tProbe1', [1.22, 1.22, 1.5]], ['tProbe2', [0.01, 1.22, 1.22]], ['tProbe3', [2.15, 1.22, 0.95]], ['tProbe4', [0.3, 1.22, 1]], ['tProbe5', [2.43, 1.22, 1.22]]
+    ], 'The sensors on the west and east walls sit a centimetre inside the room.');
+    for (const [target, start] of [['box', 309.85], ['walls', 300.55], ['ceiling', 298.95], ['floor', 300.05]]) {
+        const choice = choices.find((entry) => entry.target === target && entry.field === 'T');
+        assert.ok(choice.modes.includes('value'), `${target}'s temperature can be set.`);
+        assert.equal(choice.start, start, target);
+    }
+    const built = await run(folder, { name: 'Ventilated room', ...suggestedChoices(read.data, { windowSteps: 100, runUntil: 400, processes: 4 }) });
+    assert.equal(built.ok, true, JSON.stringify(built.report));
+    const openfoam = built.document.nodes.find((node) => node.implementation);
+    assert.equal(openfoam.implementation.settings.inputs, 'inletTemperature = inlet T');
+    assert.equal(openfoam.implementation.settings.outputs, 'outletTemperature = outlet T value average\ntProbe1 = probe 1.22 1.22 1.5 T\ntProbe2 = probe 0.01 1.22 1.22 T\ntProbe3 = probe 2.15 1.22 0.95 T\ntProbe4 = probe 0.3 1.22 1 T\ntProbe5 = probe 2.43 1.22 1.22 T');
+    assert.deepEqual(built.document.runConfigurations[0], { id: 900, name: '100 time steps a window', globalTimeStep: 3, outputInterval: 3, targetTime: 400 });
 });
 
 test('the importer reads a case folder and offers the coupled wall, the inlet\'s temperature and the outlet\'s', async (t) => {

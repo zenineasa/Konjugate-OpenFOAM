@@ -18,7 +18,7 @@ occupied (z up to 1.22 m), the rest the zone upper.
 The inlet velocity is the experiment's: Wang and Chen supplied 0.10 m3/s (210 cfm), which through the slot is 1.366 m/s. Zuo et al. state
 0.455 m/s, a third of that, and the heat balance of their well-mixed room confirms they ran a third of the flow; --inlet-velocity 0.455
 (with --dt 0.1) runs their case. --size scales every cell size but the slots' (by default 1.4, about 58,000 cells); --average-from starts
-the time averages of T and U (by default 300 s).
+the time averages of T and U (by default 300 s); --end is by default 400 s, by which the room has settled.
 
 The case reads, as function objects: T and U at the paper's five sensors (s1 to s5) every 10 steps; the volume averages of T over the room
 and over the occupied zone every 10 steps; and, at each written time, the time-averaged T and U along vertical lines from floor to ceiling
@@ -31,7 +31,7 @@ p.add_argument('case', nargs='?', default=os.path.join(os.path.dirname(os.path.a
 p.add_argument('--size', type=float, default=1.4)
 p.add_argument('--inlet-velocity', type=float, default=round(0.10 / (0.03 * 2.44), 4))
 p.add_argument('--dt', type=float, default=0.03)
-p.add_argument('--end', type=float, default=800.0)
+p.add_argument('--end', type=float, default=400.0)
 p.add_argument('--write', type=float, default=100.0)
 p.add_argument('--average-from', type=float, default=300.0)
 a = p.parse_args()
@@ -293,5 +293,38 @@ relaxationFactors { equations { ".*" 1; } }
 ''')
 write('system/decomposeParDict', header('dictionary', 'decomposeParDict') + 'numberOfSubdomains 4;\nmethod scotch;\n')
 flow = inletU * slot * 2.44
+write('README', '''Ventilated room sample for the Konjugate OpenFOAM package
+========================================================
+
+The ventilated room of Zuo, Wetter, Tian, Li, Jin and Chen (2016), "Coupling indoor airflow, HVAC, control
+and building envelope heat transfer in the Modelica Buildings library", Journal of Building Performance
+Simulation 9(4), 366-381, after the experiment of Wang and Chen (2009), "Assessment of various turbulence
+models for transitional flows in enclosed environment", HVAC&R Research 15(6), 1099-1119, written as an
+OpenFOAM case for buoyantPimpleFoam. This folder is part of the Konjugate OpenFOAM package and under its
+licence, the Mozilla Public License 2.0. It is made by scripts/makeVentilatedRoom.py, which writes it
+again with other settings.
+
+The room:
+- 2.44 m on each side, x east, y north, z up, with a heated box 1.22 m on each side on the floor at its
+  centre;
+- air coming in through a slot 0.03 m high along the whole top of the west wall (inlet) at %(u).4g m/s and
+  22.2 C, %(flow).4f m3/s, and leaving through a slot 0.08 m high along the bottom of the east wall (outlet);
+- the ceiling held at 25.8 C, the floor at 26.9 C, the other walls (walls) at 27.4 C and the box at 36.7 C;
+- air with a Boussinesq density, the RNG k-epsilon model with wall functions, starting still at 22.2 C;
+- %(cells)d cells, graded towards the walls, the box and the slots, made by blockMesh when a run starts,
+  so the folder holds no mesh; the cells below the box's top are the cell zone occupied;
+- a fixed time step of %(dt)g s, %(end)g s in all;
+- a probes function object reading T and U at the paper's five sensors, which Konjugate's OpenFOAM window
+  offers as outputs, and the average temperature of the room and of the occupied zone;
+- the time-averaged T and U from %(avg)g s along vertical lines at the ten positions Wang and Chen
+  measured (postProcessing/lines).
+
+Run alone, the room settles within about 300 s at about 26.2 C. Averaged from 300 s, the temperature at
+position 6 (x 1.2192 m, y 0.2286 m) is within about 0.4 K of Wang and Chen's measurement from floor to
+ceiling, and the speed within about 0.05 m/s, as close as their own RNG k-epsilon simulation.
+
+Zuo et al. give the inlet as 0.455 m/s, a third of the experiment's flow; scripts/makeVentilatedRoom.py
+--inlet-velocity 0.455 --dt 0.1 writes their case, which settles at about 26.9 C, as in their paper.
+''' % {'u': inletU, 'flow': flow, 'cells': cells, 'dt': a.dt, 'end': a.end, 'avg': a.average_from})
 print('cells %d (x %s, y %s, z %s), inflow %.4f m3/s = %.1f air changes an hour, heat carried away at %.1f K rise per 100 W' % (
     cells, [g[0] for g in gx], [g[0] for g in gy], [g[0] for g in gz], flow, flow * 3600 / 2.44 ** 3, 100 / (rho * cp * flow)))

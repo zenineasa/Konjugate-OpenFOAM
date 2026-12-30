@@ -67,6 +67,14 @@
                         "files": {
                             "case": "samples/convectionLoop"
                         }
+                    },
+                    {
+                        "sampleId": "ventilatedRoom",
+                        "label": "Ventilated room",
+                        "description": "A room 2.44 m on each side with a heated box on its floor, cooled by air blown in through a slot under the ceiling: the room of Zuo et al. (2016) at the flow of Wang and Chen's experiment (2009), under the Mozilla Public License like the rest of the suite. The inlet's temperature in, with the box's and the walls' to choose too, the outlet's temperature and the temperature at the paper's five sensors out.",
+                        "files": {
+                            "case": "samples/ventilatedRoom"
+                        }
                     }
                 ]
             }
