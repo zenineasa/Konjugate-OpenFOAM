@@ -325,7 +325,11 @@ def main():
             open("constant/polyMesh/cellZones", "w").write(open("system/fakeCellZones").read())
         return 0
     if program == "decomposePar":
-        for index in range(int(foam.number(foam.parse(open("system/decomposeParDict").read()), "numberOfSubdomains", 1))):
+        dictionary = foam.parse(open("system/decomposeParDict").read())
+        if "FoamFile" not in dictionary or foam.word(dictionary, "method") is None:
+            print("--> FOAM FATAL ERROR:\nproblem while reading header for object decomposeParDict\n\nFOAM exiting")
+            return 1
+        for index in range(int(foam.number(dictionary, "numberOfSubdomains", 1))):
             os.makedirs(f"processor{index}", exist_ok=True)
         return 0
     if program == "createExternalCoupledPatchGeometry":
