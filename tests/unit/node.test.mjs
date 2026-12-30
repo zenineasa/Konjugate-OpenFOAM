@@ -228,7 +228,7 @@ test('a solver that stops on an error is reported in OpenFOAM\'s words, and its 
     assert.equal(answer.solverEnded, true);
 });
 
-test('on several processes it writes the geometry, decomposes the case and runs the solver under mpirun', async (t) => {
+test('on several processes it writes the geometry, decomposes the case into as many parts as it runs processes, whatever its dictionary says, and runs the solver under mpirun', async (t) => {
     const answer = await drive(t, { steps: [step(0, { inletTemperature: 300, wallTemperature: 350 })], settings: { ...coupled, processes: 2 } });
     assert.equal(answer.error, undefined, answer.error);
     const programs = answer.record.filter((entry) => entry.arguments).map((entry) => [entry.program, entry.processes]);

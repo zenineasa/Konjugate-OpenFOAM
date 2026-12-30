@@ -884,6 +884,9 @@ class OpenfoamNode(NodeProvider):
             if self.config["processes"] > 1:
                 for group in sorted({group for group, _ in self.groups}):
                     self._run_to_end(f"createExternalCoupledPatchGeometry -commsDir {COMMS} {group}")
+                # Decomposed into as many parts as the node runs processes, whatever number the case's own dictionary gives.
+                decompose = os.path.join(self.run_folder, "system", "decomposeParDict")
+                open(decompose, "w").write(foam.set_entry(open(decompose).read(), "numberOfSubdomains", str(self.config["processes"])))
                 self._run_to_end("decomposePar -force")
             self.log_path = os.path.join(self.run_folder, f"log.{self.solver_name}")
             line = f"exec {self.solver_name}" if self.config["processes"] == 1 else f"exec mpirun -np {self.config['processes']} {self.solver_name} -parallel"

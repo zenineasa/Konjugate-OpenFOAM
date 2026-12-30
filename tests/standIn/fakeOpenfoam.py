@@ -105,6 +105,12 @@ def solver(name, processes):
     lock = os.path.join(comms, "OpenFOAM.lock")
     fatal_at = float(os.environ["FAKE_OPENFOAM_FATAL_AT"]) if os.environ.get("FAKE_OPENFOAM_FATAL_AT") else None
     mesh = patches()
+    if processes > 1:
+        decomposed = len([entry for entry in os.listdir(".") if entry.startswith("processor")])
+        if decomposed != processes:
+            # As OpenFOAM stops a parallel run whose decomposition is for another number of processes.
+            print(f'--> FOAM FATAL ERROR: (openfoam-2512)\n"system/decomposeParDict" specifies {decomposed} processors but job was started with {processes} ranks.\n\nFOAM parallel run exiting', flush=True)
+            return 1
     print(f"Starting time loop for {name} on {processes} processes", flush=True)
     theta, now = 300.0, foam.number(control, "startTime", 0.0)
     # Until OpenFOAM first reads Konjugate's files, each patch a group reads holds what the start fields give it.
