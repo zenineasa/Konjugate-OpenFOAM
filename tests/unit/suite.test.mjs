@@ -116,12 +116,12 @@ test('the ventilated room offers the inlet\'s temperature in, the box\'s and the
     assert.equal(foamCase.application, 'buoyantPimpleFoam');
     assert.equal(foamCase.deltaT, 0.03);
     assert.equal(foamCase.hasMesh, false, 'The sample\'s mesh is made by blockMesh when a run starts.');
-    assert.deepEqual(targets.map(({ name }) => name), ['inlet', 'outlet', 'ceiling', 'floor', 'walls', 'box']);
+    assert.deepEqual(targets.map(({ name }) => name), ['inlet', 'outlet', 'ceiling', 'floor', 'eastWall', 'walls', 'box']);
     assert.deepEqual(suggested.inputs, [{ key: 'inletTemperature', label: 'inlet: temperature', target: 'inlet', field: 'T', mode: 'value', start: 295.35 }]);
     assert.deepEqual(suggested.outputs.filter((output) => output.kind === 'probe').map(({ key, point }) => [key, point]), [
         ['tProbe1', [1.22, 1.22, 1.5]], ['tProbe2', [0.01, 1.22, 1.22]], ['tProbe3', [2.15, 1.22, 0.95]], ['tProbe4', [0.3, 1.22, 1]], ['tProbe5', [2.43, 1.22, 1.22]]
     ], 'The sensors on the west and east walls sit a centimetre inside the room.');
-    for (const [target, start] of [['box', 309.85], ['walls', 300.55], ['ceiling', 298.95], ['floor', 300.05]]) {
+    for (const [target, start] of [['box', 309.85], ['eastWall', 300.55], ['walls', 300.55], ['ceiling', 298.95], ['floor', 300.05]]) {
         const choice = choices.find((entry) => entry.target === target && entry.field === 'T');
         assert.ok(choice.modes.includes('value'), `${target}'s temperature can be set.`);
         assert.equal(choice.start, start, target);

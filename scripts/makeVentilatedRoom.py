@@ -90,7 +90,7 @@ def side(i, j, k, which):
         'z-': (v(i, j, k), v(i, j + 1, k), v(i + 1, j + 1, k), v(i + 1, j, k)),
         'z+': (v(i, j, k + 1), v(i + 1, j, k + 1), v(i + 1, j + 1, k + 1), v(i, j + 1, k + 1)),
     }[which]
-patches = {name: [] for name in ('inlet', 'outlet', 'ceiling', 'floor', 'walls', 'box')}
+patches = {name: [] for name in ('inlet', 'outlet', 'ceiling', 'floor', 'eastWall', 'walls', 'box')}
 neighbour = {'x-': (-1, 0, 0), 'x+': (1, 0, 0), 'y-': (0, -1, 0), 'y+': (0, 1, 0), 'z-': (0, 0, -1), 'z+': (0, 0, 1)}
 for k in range(4):
     for j in range(3):
@@ -112,6 +112,8 @@ for k in range(4):
                     name = 'ceiling'
                 elif which == 'z-':
                     name = 'floor'
+                elif which == 'x+':
+                    name = 'eastWall'
                 else:
                     name = 'walls'
                 patches[name].append('(%s)' % ' '.join(map(str, side(i, j, k, which))))
@@ -154,10 +156,10 @@ mixture
 }
 ''' % (rho, inletT, beta, cp, mu, Pr))
 field = lambda cls, name, dims, internal, bcs: header(cls, name, '0') + 'dimensions %s;\ninternalField uniform %s;\nboundaryField\n{\n%s}\n' % (dims, internal, bcs)
-walls = lambda text: ''.join('    %s { %s }\n' % (name, text) for name in ('ceiling', 'floor', 'walls', 'box'))
+walls = lambda text: ''.join('    %s { %s }\n' % (name, text) for name in ('ceiling', 'floor', 'eastWall', 'walls', 'box'))
 write('0/T', field('volScalarField', 'T', '[0 0 0 1 0 0 0]', '%g' % inletT,
     '    inlet { type fixedValue; value uniform %g; }\n    outlet { type inletOutlet; inletValue uniform %g; value uniform %g; }\n' % (inletT, inletT, inletT)
-    + ''.join('    %s { type fixedValue; value uniform %g; }\n' % (name, value) for name, value in (('ceiling', ceilingT), ('floor', floorT), ('walls', wallT), ('box', boxT)))))
+    + ''.join('    %s { type fixedValue; value uniform %g; }\n' % (name, value) for name, value in (('ceiling', ceilingT), ('floor', floorT), ('eastWall', wallT), ('walls', wallT), ('box', boxT)))))
 write('0/U', field('volVectorField', 'U', '[0 1 -1 0 0 0 0]', '(0 0 0)',
     '    inlet { type fixedValue; value uniform (%g 0 0); }\n    outlet { type pressureInletOutletVelocity; value uniform (0 0 0); }\n' % inletU + walls('type noSlip;')))
 write('0/p', field('volScalarField', 'p', '[1 -1 -2 0 0 0 0]', '1e5', '    ".*" { type calculated; value $internalField; }\n'))
@@ -215,6 +217,14 @@ functions = '''functions
         $roomAverage;
         regionType cellZone;
         name occupied;
+    }
+    wallHeatFlux
+    {
+        type wallHeatFlux;
+        libs (fieldFunctionObjects);
+        writeControl timeStep;
+        writeInterval 10;
+        writeFields false;
     }
     averages
     {
@@ -309,13 +319,15 @@ The room:
   centre;
 - air coming in through a slot 0.03 m high along the whole top of the west wall (inlet) at %(u).4g m/s and
   22.2 C, %(flow).4f m3/s, and leaving through a slot 0.08 m high along the bottom of the east wall (outlet);
-- the ceiling held at 25.8 C, the floor at 26.9 C, the other walls (walls) at 27.4 C and the box at 36.7 C;
+- the ceiling held at 25.8 C, the floor at 26.9 C, the east wall (eastWall) and the other walls (walls) at
+  27.4 C and the box at 36.7 C;
 - air with a Boussinesq density, the RNG k-epsilon model with wall functions, starting still at 22.2 C;
 - %(cells)d cells, graded towards the walls, the box and the slots, made by blockMesh when a run starts,
   so the folder holds no mesh; the cells below the box's top are the cell zone occupied;
 - a fixed time step of %(dt)g s, %(end)g s in all;
 - a probes function object reading T and U at the paper's five sensors, which Konjugate's OpenFOAM window
-  offers as outputs, and the average temperature of the room and of the occupied zone;
+  offers as outputs, the average temperature of the room and of the occupied zone, and the heat that
+  passes through each wall (wallHeatFlux);
 - the time-averaged T and U from %(avg)g s along vertical lines at the ten positions Wang and Chen
   measured (postProcessing/lines).
 

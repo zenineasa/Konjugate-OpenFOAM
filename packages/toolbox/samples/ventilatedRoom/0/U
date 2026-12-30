@@ -14,6 +14,7 @@ boundaryField
     outlet { type pressureInletOutletVelocity; value uniform (0 0 0); }
     ceiling { type noSlip; }
     floor { type noSlip; }
+    eastWall { type noSlip; }
     walls { type noSlip; }
     box { type noSlip; }
 }

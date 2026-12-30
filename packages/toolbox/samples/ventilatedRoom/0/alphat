@@ -14,6 +14,7 @@ boundaryField
     outlet { type calculated; value $internalField; }
     ceiling { type compressible::alphatWallFunction; Prt 0.85; value $internalField; }
     floor { type compressible::alphatWallFunction; Prt 0.85; value $internalField; }
+    eastWall { type compressible::alphatWallFunction; Prt 0.85; value $internalField; }
     walls { type compressible::alphatWallFunction; Prt 0.85; value $internalField; }
     box { type compressible::alphatWallFunction; Prt 0.85; value $internalField; }
 }

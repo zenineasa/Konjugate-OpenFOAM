@@ -14,6 +14,7 @@ boundaryField
     outlet { type inletOutlet; inletValue uniform 0.366477; value $internalField; }
     ceiling { type epsilonWallFunction; value $internalField; }
     floor { type epsilonWallFunction; value $internalField; }
+    eastWall { type epsilonWallFunction; value $internalField; }
     walls { type epsilonWallFunction; value $internalField; }
     box { type epsilonWallFunction; value $internalField; }
 }

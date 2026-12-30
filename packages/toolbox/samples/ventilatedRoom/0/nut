@@ -14,6 +14,7 @@ boundaryField
     outlet { type calculated; value $internalField; }
     ceiling { type nutkWallFunction; value $internalField; }
     floor { type nutkWallFunction; value $internalField; }
+    eastWall { type nutkWallFunction; value $internalField; }
     walls { type nutkWallFunction; value $internalField; }
     box { type nutkWallFunction; value $internalField; }
 }

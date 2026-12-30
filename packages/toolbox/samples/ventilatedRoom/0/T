@@ -14,6 +14,7 @@ boundaryField
     outlet { type inletOutlet; inletValue uniform 295.35; value uniform 295.35; }
     ceiling { type fixedValue; value uniform 298.95; }
     floor { type fixedValue; value uniform 300.05; }
+    eastWall { type fixedValue; value uniform 300.55; }
     walls { type fixedValue; value uniform 300.55; }
     box { type fixedValue; value uniform 309.85; }
 }

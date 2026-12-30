@@ -54,6 +54,14 @@ functions
         regionType cellZone;
         name occupied;
     }
+    wallHeatFlux
+    {
+        type wallHeatFlux;
+        libs (fieldFunctionObjects);
+        writeControl timeStep;
+        writeInterval 10;
+        writeFields false;
+    }
     averages
     {
         type fieldAverage;

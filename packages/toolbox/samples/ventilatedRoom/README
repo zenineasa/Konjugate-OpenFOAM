@@ -14,13 +14,15 @@ The room:
   centre;
 - air coming in through a slot 0.03 m high along the whole top of the west wall (inlet) at 1.366 m/s and
   22.2 C, 0.1000 m3/s, and leaving through a slot 0.08 m high along the bottom of the east wall (outlet);
-- the ceiling held at 25.8 C, the floor at 26.9 C, the other walls (walls) at 27.4 C and the box at 36.7 C;
+- the ceiling held at 25.8 C, the floor at 26.9 C, the east wall (eastWall) and the other walls (walls) at
+  27.4 C and the box at 36.7 C;
 - air with a Boussinesq density, the RNG k-epsilon model with wall functions, starting still at 22.2 C;
 - 57996 cells, graded towards the walls, the box and the slots, made by blockMesh when a run starts,
   so the folder holds no mesh; the cells below the box's top are the cell zone occupied;
 - a fixed time step of 0.03 s, 400 s in all;
 - a probes function object reading T and U at the paper's five sensors, which Konjugate's OpenFOAM window
-  offers as outputs, and the average temperature of the room and of the occupied zone;
+  offers as outputs, the average temperature of the room and of the occupied zone, and the heat that
+  passes through each wall (wallHeatFlux);
 - the time-averaged T and U from 300 s along vertical lines at the ten positions Wang and Chen
   measured (postProcessing/lines).
 
