@@ -141,6 +141,56 @@ test('a probe gives a field\'s value in the cell at its point at each window\'s 
     ]) assert.match((await drive(t, { steps: steps.slice(0, 1), settings })).error, message);
 });
 
+test('a source heats the case through its fvOptions, rewritten when it changes and read from the window\'s second time step, and a volume output reads a field over all cells or a zone', async (t) => {
+    const settings = {
+        inputs: 'inletTemperature = inlet T; heating = source bend1 e',
+        outputs: 'outletTemperature = outlet T value average\nroom = volume all T average\nwarmest = volume bend1 T maximum\nintegral = volume all T total\ndoubled = volume all T average * 2 K'
+    };
+    const described = await drive(t, { describeOnly: true, settings });
+    assert.deepEqual(described.inputs, [['inletTemperature', 'K'], ['heating', 'W']], 'A source in the energy equation is in watts.');
+    assert.deepEqual(described.outputs, [['outletTemperature', 'K'], ['room', 'K'], ['warmest', 'K'], ['integral', ''], ['doubled', 'K']]);
+    const folder = await caseCopy(t, async (copy) => {
+        // The case's own options are kept beside the node's sources.
+        await writeFile(join(copy, 'constant', 'fvOptions'), 'FoamFile { version 2.0; format ascii; class dictionary; object fvOptions; }\nlimitT\n{\n    type limitTemperature;\n    selectionMode all;\n    min 200;\n    max 500;\n}\n');
+    });
+    const heats = [0, 2000, 2000, 500];
+    const steps = heats.map((heating, index) => step(index * 0.01, { inletTemperature: 300, heating }));
+    const answer = await drive(t, { steps, settings: { ...settings, keepRuns: 'yes' } }, { folder });
+    assert.equal(answer.error, undefined, answer.error);
+    // The stand-in's fluid relaxes towards the inlet's 300 K and is heated by the source (fakeOpenfoam.py); OpenFOAM reads the source a window
+    // gives at the end of that window's first time step, so its first time step runs on the one before.
+    let theta = 300;
+    const timeStep = (heat) => { const settled = 300 + heat * 0.05 / 1000; theta = settled + (theta - settled) * Math.exp(-0.002 / 0.05); };
+    answer.steps.forEach((values, index) => {
+        for (let k = 0; k < 5; k += 1) timeStep(k === 0 && index > 0 ? heats[index - 1] : heats[index]);
+        close(values.room, theta, `window ${index + 1}'s room average`);
+        close(values.warmest, theta, `window ${index + 1}'s maximum in bend1`);
+        close(values.integral, 2 * theta, `window ${index + 1}'s integral (2 m3 in the stand-in)`);
+        close(values.doubled, 2 * theta, `window ${index + 1}'s scaled average`);
+    });
+    assert.deepEqual(answer.record.filter((entry) => entry.event === 'window').map((entry) => entry.heat), heats, 'Each window\'s source was read, however soon after the one before.');
+    const control = await readFile(join(answer.runFolder, 'system', 'controlDict'), 'utf8');
+    assert.match(control, /runTimeModifiable yes;/);
+    assert.match(control, /OptimisationSwitches\n\{\n {4}fileModificationSkew 0;\n\}/, 'OpenFOAM reads a file changed within its usual 5 s skew.');
+    const options = await readFile(join(answer.runFolder, 'system', 'fvOptions'), 'utf8');
+    assert.match(options, /limitT\n\{\n {4}type limitTemperature;/, 'The case\'s own options are kept.');
+    assert.match(options, /konjugateSource_heating\n\{\n {4}type {12}scalarSemiImplicitSource;\n {4}selectionMode {3}cellZone;\n {4}cellZone {8}bend1;\n {4}volumeMode {6}absolute;\n {4}sources\n {4}\{\n {8}e\n {8}\{\n {12}explicit 500\.0;\n {12}implicit 0;/);
+    await assert.rejects(readFile(join(answer.runFolder, 'constant', 'fvOptions'), 'utf8'), 'constant/fvOptions, which OpenFOAM would read first, is moved to system/fvOptions.');
+    const coupling = await readFile(join(answer.runFolder, 'system', 'konjugateCoupling'), 'utf8');
+    assert.ok(coupling.indexOf('konjugateVolume_room') < coupling.indexOf('konjugateCoupling\n{'), 'The volumes run before the coupling hands over.');
+    assert.match(coupling, /konjugateVolume_warmest\n\{\n {4}type {12}volFieldValue;\n {4}libs {12}\(fieldFunctionObjects\);\n {4}regionType {6}cellZone;\n {4}name {12}bend1;\n {4}fields {10}\(T\);\n {4}operation {7}max;/);
+    const coupledOnly = { inputs: 'inletTemperature = inlet T', outputs: 'outletTemperature = outlet T value average' };
+    for (const [changes, message] of [
+        [{ inputs: 'heating = source nowhere e; inletTemperature = inlet T' }, /source heating: the mesh has no cell zone named nowhere; it has inlet, outlet, bend1, bend2 \(or say all\)/],
+        [{ inputs: 'heating = source all h; inletTemperature = inlet T' }, /source heating: the case has no field h in its start time's folder, 0; its energy field is e/],
+        [{ outputs: 'a = volume all U average; b = outlet T value average' }, /volume a: U is a volVectorField; it takes a scalar field/],
+        [{ inputs: '', outputs: 'a = volume all T average' }, /at least one patch input or output/],
+        [{ inputs: 'heating = source all e', outputs: 'a = volume all T average' }, /at least one patch input or output/],
+        [{ outputs: 'a = volume all T median' }, /a volume output is the average, total, minimum or maximum of a field over a cell zone or all cells/],
+        [{ inputs: 'a = source all e; b = source all e; inletTemperature = inlet T' }, /e in all is given a source by two inputs/]
+    ]) assert.match((await drive(t, { steps: steps.slice(0, 1), settings: { ...coupledOnly, ...changes } })).error, message);
+});
+
 test('a patch that takes its condition from a group or a pattern is given the first inputs in an entry of its own, the rest left as they were', async (t) => {
     const folder = await caseCopy(t, async (copy) => {
         const path = join(copy, '0', 'T');

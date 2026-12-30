@@ -72,6 +72,18 @@ const choiceOf = (target, field) => state.read?.choices.find((choice) => choice.
 const targetNames = () => state.read.targets.map((target) => target.name);
 const targetLabels = () => Object.fromEntries(state.read.targets.map((target) => [target.name, target.kind === 'group' ? `${target.name} (${target.patches.join(', ')})` : target.name]));
 const fieldNames = () => state.read.foamCase.fields;
+// A cell zone for a source or volume: a list of all and blockMesh's zones, or a name to type for a meshed case, whose zones the node checks.
+function zoneField(item) {
+    const zones = state.read.foamCase.cellZones;
+    if (zones === null) {
+        const typed = make('input', { type: 'text', value: item.zone, size: 10, title: 'A cell zone of the mesh, or all' });
+        typed.addEventListener('input', () => { item.zone = typed.value.trim(); changed(); });
+        return typed;
+    }
+    const chosen = select(['all', ...zones], item.zone, { all: 'all cells' });
+    chosen.addEventListener('change', () => { item.zone = chosen.value; changed(); });
+    return chosen;
+}
 
 function renderInputs() {
     const body = element('inputsTable').querySelector('tbody');
@@ -80,6 +92,14 @@ function renderInputs() {
         use.addEventListener('change', () => { input.chosen = use.checked; changed(); });
         const key = make('input', { type: 'text', value: input.key, size: 16 });
         key.addEventListener('input', () => { input.key = key.value.trim(); changed(); });
+        if (input.kind === 'source') {
+            // Heat added in a cell zone or all cells, a total in watts, through the case's fvOptions.
+            const start = numberField(input.start);
+            start.addEventListener('input', () => { input.start = Number(start.value); changed(); });
+            const remove = make('button', { type: 'button', className: 'link', textContent: 'Remove' });
+            remove.addEventListener('click', () => { state.inputs.splice(index, 1); renderInputs(); changed(); });
+            return make('tr', {}, [make('td', {}, [use]), make('td', {}, [key]), make('td', {}, [zoneField(input)]), make('td', { textContent: input.field }), make('td', { className: 'hint', textContent: 'heat (W)' }), make('td', {}, [start]), make('td', {}, [remove])]);
+        }
         const target = select(targetNames(), input.target, targetLabels());
         const field = select(fieldNames(), input.field);
         const choice = choiceOf(input.target, input.field);
@@ -115,6 +135,14 @@ function renderOutputs() {
         scale.addEventListener('input', () => { output.scale = Number(scale.value); changed(); });
         const unit = make('input', { type: 'text', value: output.unit, size: 6, placeholder: 'own' });
         unit.addEventListener('input', () => { output.unit = unit.value.trim(); changed(); });
+        if (output.kind === 'volume') {
+            // A field over a cell zone or all cells at each window's end.
+            const field = select(fieldNames(), output.field);
+            field.addEventListener('change', () => { output.field = field.value; changed(); });
+            const reduction = select(reductions, output.reduction);
+            reduction.addEventListener('change', () => { output.reduction = reduction.value; changed(); });
+            return make('tr', {}, [make('td', {}, [use]), make('td', {}, [key]), make('td', {}, [zoneField(output)]), make('td', {}, [field]), make('td', { className: 'hint', textContent: 'over the cells' }), make('td', {}, [reduction]), make('td', {}, [scale]), make('td', {}, [unit]), make('td', {}, [remove])]);
+        }
         if (output.kind === 'probe') {
             // A point inside the flow, in metres: the field's value in the cell that holds it.
             const axes = output.point.map((value, axis) => {
@@ -179,6 +207,7 @@ async function readCase() {
     element('processesField').value = String(foamCase.subdomains ?? 1);
     renderInputs();
     renderOutputs();
+    updateSourceButton();
     for (const id of ['wiringStep', 'runStep', 'buildStep']) element(id).hidden = false;
     changed();
 }
@@ -253,6 +282,22 @@ element('addProbeButton').addEventListener('click', () => {
     renderOutputs();
     changed();
 });
+element('addSourceButton').addEventListener('click', () => {
+    const field = state.read.foamCase.energyField;
+    state.inputs.push({ key: freeKey(state.inputs, 'heating'), label: '', kind: 'source', zone: 'all', field, start: 0, chosen: true });
+    renderInputs();
+    changed();
+});
+element('addVolumeButton').addEventListener('click', () => {
+    const field = fieldNames().includes('T') ? 'T' : fieldNames()[0];
+    state.outputs.push({ key: freeKey(state.outputs, 'average'), label: '', kind: 'volume', zone: 'all', field, reduction: 'average', scale: 1, unit: '', chosen: true });
+    renderOutputs();
+    changed();
+});
+// A heat source needs the energy field of a thermophysical model.
+function updateSourceButton() {
+    element('addSourceButton').hidden = !state.read?.foamCase.energyField;
+}
 for (const id of ['windowStepsField', 'runUntilField']) element(id).addEventListener('input', changed);
 element('openButton').addEventListener('click', async () => {
     if (!(await build())) return;

@@ -40,10 +40,12 @@ function keyFrom(words, taken) {
 
 // The units the node program gives (packages/engine/openfoamNode.py, unit_of_input and unit_of_output).
 const fieldUnit = (field) => ({ T: 'K', p: 'Pa', p_rgh: 'Pa' })[field] ?? '';
-export const inputUnit = (input) => (input.mode === 'value' ? fieldUnit(input.field) : '');
+const energyFields = ['h', 'e', 'ha', 'ea'];
+export const inputUnit = (input) => (input.kind === 'source' ? (energyFields.includes(input.field) ? 'W' : '') : input.mode === 'value' ? fieldUnit(input.field) : '');
 export function outputUnit(output) {
     if (output.unit) return output.unit;
     if (output.kind === 'probe') return output.scale === 1 ? fieldUnit(output.field) : '';
+    if (output.kind === 'volume') return output.scale === 1 && output.reduction !== 'total' ? fieldUnit(output.field) : '';
     if (output.column === 'qDot') return output.reduction === 'total' ? 'W' : 'W/m2';
     if (output.column === 'htc') return output.reduction === 'total' ? 'W/K' : 'W/(m2 K)';
     if (['value', 'refValue', 'Twall', 'Tfluid'].includes(output.column) && output.reduction !== 'total') return fieldUnit(output.field);
@@ -146,10 +148,12 @@ export function suggestions(foamCase) {
 }
 
 // The node's settings text from the chosen inputs and outputs, in the program's own words.
-export const inputsText = (inputs) => inputs.map((input) => `${input.key} = ${input.target} ${input.field}${input.mode === 'gradient' ? ' gradient' : ''}`).join('\n');
+export const inputsText = (inputs) => inputs.map((input) => (input.kind === 'source' ? `${input.key} = source ${input.zone} ${input.field}`
+    : `${input.key} = ${input.target} ${input.field}${input.mode === 'gradient' ? ' gradient' : ''}`)).join('\n');
 const scaled = (output) => (output.scale !== 1 || output.unit ? ` * ${output.scale}${output.unit ? ` ${output.unit}` : ''}` : '');
 export const outputsText = (outputs) => outputs.map((output) => (output.kind === 'window' ? `${output.key} = window seconds`
     : output.kind === 'probe' ? `${output.key} = probe ${output.point.join(' ')} ${output.field}${scaled(output)}`
+    : output.kind === 'volume' ? `${output.key} = volume ${output.zone} ${output.field} ${output.reduction}${scaled(output)}`
     : `${output.key} = ${output.target} ${output.field} ${output.column} ${output.reduction}${scaled(output)}`)).join('\n');
 
 // Each choice checked against the case, so a model is never built that the program would refuse when it starts.
@@ -164,8 +168,23 @@ function checkedChoices(foamCase, choices) {
     const options = choicesFor(foamCase);
     const choiceOf = (target, field) => options.find((choice) => choice.target === target && choice.field === field);
     const set = new Set();
+    // A cell zone a source or volume names: all, or one of blockMesh's; any name for a meshed case, whose zones the node checks when it runs.
+    const zoneProblem = (key, zone) => (typeof zone !== 'string' || !namePattern.test(zone) ? `${key}: name a cell zone, or all.`
+        : zone === 'all' || foamCase.cellZones === null || foamCase.cellZones.includes(zone) ? null
+        : `${key}: the mesh blockMesh makes has no cell zone ${zone}; it has ${foamCase.cellZones.length ? foamCase.cellZones.join(', ') : 'none'} (or all).`);
+    const scalarField = (name) => foamCase.fields.some((field) => field.name === name);
     const inputs = (choices.inputs ?? []).map((input) => {
         claim(input.key, 'An input');
+        if (input.kind === 'source') {
+            const zoneIssue = zoneProblem(input.key, input.zone);
+            if (zoneIssue) problems.push(zoneIssue);
+            if (input.field !== foamCase.energyField && !scalarField(input.field)) problems.push(`${input.key}: a source adds to the energy field${foamCase.energyField ? ` (${foamCase.energyField})` : ''} or a scalar field of the case, not ${input.field}.`);
+            if (set.has(`source ${input.zone} ${input.field}`)) problems.push(`${input.field} in ${input.zone} is given a source by two inputs.`);
+            set.add(`source ${input.zone} ${input.field}`);
+            const start = Number(input.start);
+            if (!Number.isFinite(start)) problems.push(`${input.key}: its start value is not a number.`);
+            return { key: input.key, label: String(input.label || input.key), kind: 'source', zone: input.zone, field: input.field, start };
+        }
         const mode = input.mode ?? 'value';
         const choice = choiceOf(input.target, input.field);
         if (!choice) problems.push(`${input.key}: the case has no patch or group ${input.target} with a field ${input.field}.`);
@@ -188,6 +207,13 @@ function checkedChoices(foamCase, choices) {
             if (!foamCase.fields.some((field) => field.name === output.field)) problems.push(`${output.key}: the case has no scalar field ${output.field} for a probe to read.`);
             return { key: output.key, label: String(output.label || output.key), kind: 'probe', point, field: output.field, scale, unit: String(output.unit ?? '').trim() };
         }
+        if (output.kind === 'volume') {
+            const zoneIssue = zoneProblem(output.key, output.zone);
+            if (zoneIssue) problems.push(zoneIssue);
+            if (!scalarField(output.field)) problems.push(`${output.key}: the case has no scalar field ${output.field} to read over a volume.`);
+            if (!reductions.includes(output.reduction)) problems.push(`${output.key}: a volume output is the average, total, minimum or maximum over the cells.`);
+            return { key: output.key, label: String(output.label || output.key), kind: 'volume', zone: output.zone, field: output.field, reduction: output.reduction, scale, unit: String(output.unit ?? '').trim() };
+        }
         const choice = choiceOf(output.target, output.field);
         if (!choice) problems.push(`${output.key}: the case has no patch or group ${output.target} with a field ${output.field}.`);
         else if (!choice.columns.includes(output.column)) problems.push(`${output.key}: OpenFOAM writes ${choice.columns.length ? choice.columns.join(', ') : 'different columns on its patches'} for ${output.field} on ${output.target}, not ${output.column}.`);
@@ -195,7 +221,8 @@ function checkedChoices(foamCase, choices) {
         return { key: output.key, label: String(output.label || output.key), target: output.target, field: output.field, column: output.column, reduction: output.reduction, scale, unit: String(output.unit ?? '').trim() };
     });
     if (!outputs.some((output) => output.kind !== 'window')) problems.push('Choose at least one output, such as an outlet\'s temperature.');
-    if (outputs.some((output) => output.kind === 'probe') && !inputs.length && !outputs.some((output) => !output.kind)) problems.push('A probe is read when OpenFOAM hands over, which it does through a patch: choose at least one input or patch output too.');
+    if (outputs.some((output) => output.kind === 'probe') && !inputs.some((input) => !input.kind) && !outputs.some((output) => !output.kind)) problems.push('A probe is read when OpenFOAM hands over, which it does through a patch: choose at least one input or patch output too.');
+    else if ((outputs.some((output) => output.kind === 'volume') || inputs.some((input) => input.kind === 'source')) && !inputs.some((input) => !input.kind) && !outputs.some((output) => !output.kind)) problems.push('A source or volume is read and written when OpenFOAM hands over, which it does through a patch: choose at least one patch input or output too.');
     const run = { windowSteps: 5, runUntil: foamCase.endTime ?? 1, solver: '', processes: 1, openfoam: '', keepRuns: 'no', ...(choices.run ?? {}) };
     if (!Number.isInteger(run.windowSteps) || run.windowSteps < 1) problems.push('Time steps per window must be a whole number, at least 1.');
     if (!Number.isInteger(run.processes) || run.processes < 1) problems.push('Processes must be a whole number, at least 1.');

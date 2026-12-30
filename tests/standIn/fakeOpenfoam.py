@@ -15,7 +15,13 @@ that value, any other patch theta; a wall's heat flux is 100 W/m2K times its tem
 blockMesh copies system/fakeBoundary into the mesh; decomposePar and createExternalCoupledPatchGeometry write what they would. A probes
 function object Konjugate adds writes, after each time step and before the coupling, a line of theta for each of its points into
 postProcessing/<name>/<start time>/<field>, as OpenFOAM v2512's probes do with fixedLocations; a point more than 1000 m from the origin
-is outside its mesh, and, as OpenFOAM writes a point it cannot find, is marked "# Not Found" and given -1e+300.
+is outside its mesh, and, as OpenFOAM writes a point it cannot find, is marked "# Not Found" and given -1e+300. A volFieldValue function
+object writes, likewise, a line of theta (its average, minimum or maximum; its integral over a volume of 2 m3 for all cells, 0.5 m3 for a
+cell zone) into postProcessing/<name>/<start time>/volFieldValue.dat. A scalarSemiImplicitSource in system/fvOptions (volumeMode absolute)
+heats the fluid, whose heat capacity is 1000 J/K, by its explicit value in watts; as OpenFOAM does, the solver reads system/fvOptions again
+at the end of a time step before it couples, only when the file's time is more than fileModificationSkew (its controlDict's
+OptimisationSwitches, else 5 s) past the one it last read, and never when runTimeModifiable is no; blockMesh copies system/fakeCellZones
+into the mesh as its cellZones.
 
 FAKE_OPENFOAM_RECORD names a file each program appends a JSON line to (what it was asked, what it read); FAKE_OPENFOAM_FATAL_AT a
 simulated time at which the solver stops with a FOAM FATAL ERROR and a stack trace, as OpenFOAM does.
@@ -32,6 +38,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."
 import foamDictionary as foam  # noqa: E402
 
 AREA = 0.01
+CAPACITY = 1000.0
 TAU = 0.05
 H = 100.0
 MIXED = {"mixed", "inletOutlet", "outletInlet", "totalTemperature"}
@@ -169,6 +176,59 @@ def solver(name, processes):
                 stream.write("# Time" + "".join(f"{index:>16}" for index in range(len(points))) + "\n")
             probe_files.append((path, found))
 
+    volume_files = []
+    for key, entry in parsed.items():
+        if not key.startswith("konjugateVolume_"):
+            continue
+        assert coupling_text.index(key) < coupling_text.index("konjugateCoupling\n{"), "a volume runs before the coupling"
+        assert foam.word(entry, "type") == "volFieldValue" and foam.word(entry, "writeInterval") == "1" and foam.word(entry, "writeControl") == "timeStep"
+        operation = foam.word(entry, "operation")
+        assert operation in ("volAverage", "volIntegrate", "min", "max"), operation
+        zone = foam.word(entry, "name") if foam.word(entry, "regionType") == "cellZone" else None
+        folder = os.path.join("postProcessing", key, f"{foam.number(control, 'startTime', 0.0):g}")
+        os.makedirs(folder, exist_ok=True)
+        path = os.path.join(folder, "volFieldValue.dat")
+        field = foam.words(entry, "fields")[0]
+        with open(path, "w") as stream:
+            stream.write(f"# Region type : {'cellZone ' + zone if zone else 'all'}\n# Time        \t{operation}({zone + ',' if zone else ''}{field})\n")
+        volume_files.append((path, (0.5 if zone else 2.0) if operation == "volIntegrate" else 1.0))
+
+    switches = control.get("OptimisationSwitches", {})
+    skew = foam.number(switches, "fileModificationSkew", 5.0) if isinstance(switches, dict) else 5.0
+    modifiable = foam.switch(control, "runTimeModifiable", True)
+    heat = {"watts": 0.0, "read": None}
+
+    def read_sources():
+        path = "system/fvOptions"
+        if not os.path.exists(path):
+            heat["watts"] = 0.0
+            return
+        options = foam.parse(open(path).read(), "fvOptions")
+        options = options.get("options", options) if isinstance(options.get("options"), dict) else options
+        total = 0.0
+        for name, entry in options.items():
+            if not isinstance(entry, dict) or foam.word(entry, "type") != "scalarSemiImplicitSource":
+                continue
+            assert foam.word(entry, "volumeMode") == "absolute", f"{name} is not absolute"
+            assert foam.word(entry, "selectionMode") in ("all", "cellZone"), name
+            for field, terms in entry["sources"].items():
+                total += foam.number(terms, "explicit", 0.0)
+        heat["watts"] = total
+        heat["read"] = os.stat(path).st_mtime_ns / 1e9
+
+    def reread_sources():
+        path = "system/fvOptions"
+        if modifiable and os.path.exists(path) and heat["read"] is not None and os.stat(path).st_mtime_ns / 1e9 > heat["read"] + skew:
+            read_sources()
+            print("    Re-reading object fvOptions", flush=True)
+
+    read_sources()
+
+    def write_volumes():
+        for path, factor in volume_files:
+            with open(path, "a") as stream:
+                stream.write(f"{now:<16g}\t{theta * factor!r}\n")
+
     def write_probes():
         for path, found in probe_files:
             with open(path, "a") as stream:
@@ -177,10 +237,16 @@ def solver(name, processes):
     def step():
         nonlocal theta, now
         now += delta_t
-        target = sum(set_values.values()) / len(set_values) if set_values else theta
-        theta = target + (theta - target) * math.exp(-delta_t / TAU)
+        target = sum(set_values.values()) / len(set_values) if set_values else None
+        if target is None:
+            theta += heat["watts"] / CAPACITY * delta_t
+        else:
+            # dtheta/dt = (target - theta) / TAU + Q / C, exactly over the step.
+            settled = target + heat["watts"] * TAU / CAPACITY
+            theta = settled + (theta - settled) * math.exp(-delta_t / TAU)
         print(f"Time = {now:g}", flush=True)
         write_probes()
+        write_volumes()
         if fatal_at is not None and now >= fatal_at - 1e-12:
             print("\n--> FOAM FATAL ERROR: (openfoam-2512)\nMaximum number of iterations exceeded: 100\n\n    From Foam::scalar Foam::species::thermo::T()\n    in file thermo.C at line 76.\n\nFOAM exiting\n", flush=True)
             print("#0  Foam::error::printStack(Foam::Ostream&) at ??:?\n#1  Foam::sigFpe::sigHandler(int) at ??:?", flush=True)
@@ -207,6 +273,8 @@ def solver(name, processes):
             if os.path.exists(lock):
                 os.remove(lock)
             return 0
+        # Time::run(): modified files are read again before the function objects execute, the coupling among them.
+        reread_sources()
         if now < start - 0.5 * delta_t or not (not initialised or index >= last + frequency):
             continue
         if not initialised:
@@ -216,7 +284,7 @@ def solver(name, processes):
             record({"program": name, "event": "start", "time": now, "inputs": {f"{p}/{f}": v for (p, f), v in set_values.items()}})
             initialised = True
         write_outputs()
-        record({"program": name, "event": "window", "time": now, "inputs": {f"{p}/{f}": v for (p, f), v in set_values.items()}, "theta": theta})
+        record({"program": name, "event": "window", "time": now, "inputs": {f"{p}/{f}": v for (p, f), v in set_values.items()}, "theta": theta, "heat": heat["watts"]})
         os.remove(lock)
         status = wait()
         for group, entry in groups.items():
@@ -247,6 +315,8 @@ def main():
     if program == "blockMesh":
         os.makedirs("constant/polyMesh", exist_ok=True)
         open("constant/polyMesh/boundary", "w").write(open("system/fakeBoundary").read())
+        if os.path.exists("system/fakeCellZones"):
+            open("constant/polyMesh/cellZones", "w").write(open("system/fakeCellZones").read())
         return 0
     if program == "decomposePar":
         for index in range(int(foam.number(foam.parse(open("system/decomposeParDict").read()), "numberOfSubdomains", 1))):

@@ -132,6 +132,24 @@ test('the ventilated room offers the inlet\'s temperature in, the box\'s and the
     assert.equal(openfoam.implementation.settings.inputs, 'inletTemperature = inlet T');
     assert.equal(openfoam.implementation.settings.outputs, 'outletTemperature = outlet T value average\ntProbe1 = probe 1.22 1.22 1.5 T\ntProbe2 = probe 0.01 1.22 1.22 T\ntProbe3 = probe 2.15 1.22 0.95 T\ntProbe4 = probe 0.3 1.22 1 T\ntProbe5 = probe 2.43 1.22 1.22 T');
     assert.deepEqual(built.document.runConfigurations[0], { id: 900, name: '100 time steps a window', globalTimeStep: 3, outputInterval: 3, targetTime: 400 });
+    // Heat added in the room and its temperature over all cells or the occupied zone, the zones blockMesh makes.
+    assert.deepEqual(foamCase.cellZones, ['occupied', 'upper']);
+    assert.equal(foamCase.energyField, 'h');
+    const heating = { key: 'heating', label: 'Heating', kind: 'source', zone: 'all', field: 'h', start: 500 };
+    const average = { key: 'roomTemperature', label: 'Room temperature', kind: 'volume', zone: 'all', field: 'T', reduction: 'average', scale: 1, unit: '' };
+    const occupied = { ...average, key: 'occupiedTemperature', zone: 'occupied' };
+    const controlled = await run(folder, { inputs: [heating], outputs: [suggested.outputs.find((output) => output.key === 'outletTemperature'), average, occupied], run: { windowSteps: 100, runUntil: 400, processes: 4 } });
+    assert.equal(controlled.ok, true, JSON.stringify(controlled.report));
+    const node = controlled.document.nodes.find((entry) => entry.implementation);
+    assert.equal(node.implementation.settings.inputs, 'heating = source all h');
+    assert.equal(node.implementation.settings.outputs, 'outletTemperature = outlet T value average\nroomTemperature = volume all T average\noccupiedTemperature = volume occupied T average');
+    assert.deepEqual(controlled.document.nodes.find((entry) => entry.id === 2).states[0], { id: 101, name: 'Heating', symbol: 'heating', initialValue: 500, unit: 'W', kind: 'update' });
+    assert.deepEqual(node.states.map(({ symbol, unit }) => [symbol, unit]), [['outletTemperature', 'K'], ['roomTemperature', 'K'], ['occupiedTemperature', 'K']]);
+    const refused = async (options) => (await run(folder, { run: { windowSteps: 100, runUntil: 400 }, ...options })).report.errors;
+    assert.deepEqual(await refused({ inputs: [{ ...heating, zone: 'kitchen' }], outputs: [average, suggested.outputs[1]] }), ['heating: the mesh blockMesh makes has no cell zone kitchen; it has occupied, upper (or all).']);
+    assert.deepEqual(await refused({ inputs: [{ ...heating, field: 'q' }], outputs: [suggested.outputs[1]] }), ['heating: a source adds to the energy field (h) or a scalar field of the case, not q.']);
+    assert.deepEqual(await refused({ inputs: [heating], outputs: [average] }), ['A source or volume is read and written when OpenFOAM hands over, which it does through a patch: choose at least one patch input or output too.']);
+    assert.deepEqual(await refused({ inputs: [], outputs: [{ ...average, field: 'U' }, suggested.outputs[1]] }), ['roomTemperature: the case has no scalar field U to read over a volume.']);
 });
 
 test('the importer reads a case folder and offers the coupled wall, the inlet\'s temperature and the outlet\'s', async (t) => {

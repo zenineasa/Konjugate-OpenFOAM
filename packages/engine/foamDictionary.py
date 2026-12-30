@@ -259,6 +259,42 @@ def set_entry(text, key, value):
     return text.rstrip() + f"\n\n{key} {value};\n"
 
 
+def top_block(text, key):
+    """(open, close) of the top-level `key { ... }` block's braces, or None."""
+    blanked = _blank_comments(text)
+    depth = 0
+    for match in re.finditer(r'[{}]|^[ \t]*' + re.escape(key) + r'\s*\{', blanked, re.M):
+        if match.group() == "{":
+            depth += 1
+        elif match.group() == "}":
+            depth -= 1
+        elif depth == 0:
+            opening = match.end() - 1
+            level = 0
+            for index in range(opening, len(blanked)):
+                if blanked[index] == "{":
+                    level += 1
+                elif blanked[index] == "}":
+                    level -= 1
+                    if level == 0:
+                        return opening, index
+            raise FoamDictionaryProblem(f"the block {key} is not closed")
+    return None
+
+
+def insert_in_block(text, key, entries):
+    """The text with entries added at the end of its top-level `key { }` block, the block added when absent."""
+    found = top_block(text, key)
+    if found is None:
+        return text.rstrip() + f"\n\n{key}\n{{\n{entries}}}\n"
+    return text[:found[1]] + entries + text[found[1]:]
+
+
+def set_in_block(text, key, entry, value):
+    """The text with `entry value;` last in its top-level `key { }` block (so it overrides one before it), the block added when absent."""
+    return insert_in_block(text, key, f"    {entry} {value};\n")
+
+
 def boundary_entries(text):
     """[(key, key_start, open_brace, close_brace)] of each dictionary entry in a field's boundaryField, its key without quotes."""
     blanked = _blank_comments(text)

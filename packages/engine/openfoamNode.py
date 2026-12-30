@@ -12,10 +12,13 @@ average, a total, a minimum or a maximum over patches). The fields stay with Ope
     inputs      one per line or separated by ";":  inletTemperature = inlet T          (a value; T on the patch named inlet)
                                                     wallTemperature = coupleGroup T value
                                                     wallGradient = heated T gradient
+                                                    heating = source all h  (a source in a cell zone or all cells; W for h or e)
     outputs     one per line or separated by ";":  outletTemperature = outlet T value average
                                                     heatFlow = coupleGroup T qDot total * 1 W
                                                     hottest = coupleGroup T Twall maximum
                                                     middle = probe 0.38 0 0 T  (a field's value in the cell at a point, metres)
+                                                    roomTemperature = volume all T average
+                                                    occupied = volume occupied T average  (over a cell zone)
                                                     took = window seconds   (the seconds the last window took)
     solver      the solver to run (empty: the controlDict's application)
     processes   1, or the number of processes to run it on (decomposePar and mpirun)
@@ -29,7 +32,14 @@ its point, through an OpenFOAM probes function object that runs before the coupl
 at least one patch input or output to couple through. Each window is a whole number of the case's time
 steps, its global step over its deltaT; the case's own time stepping must be fixed (adjustTimeStep no). OpenFOAM's externalCoupled waits at
 least a second between windows (its waitInterval), so a run costs a second a step at least: an output "name = window seconds" says what
-each window took. The case's state is its fields on disk, so this node declines checkpoints: a run cannot be continued or forked from one.
+each window took.
+
+A source adds to a field's equation, in all cells or a cell zone, as a total over them (for the energy field h or e, in watts), through a
+scalarSemiImplicitSource the node writes into the run's system/fvOptions (with the case's own options) and rewrites when the input changes;
+OpenFOAM reads it again when the file changes, which the node makes it see at once (runTimeModifiable yes, fileModificationSkew 0), at the
+start of the time step after the hand-over, so a new value holds from a window's second time step. A volume output is the volume average,
+integral (total), minimum or maximum of a scalar field over all cells or a cell zone at the window's end, through a volFieldValue function
+object that runs before the coupling; like a probe it needs a patch input or output to couple through. The case's state is its fields on disk, so this node declines checkpoints: a run cannot be continued or forked from one.
 """
 
 import math
@@ -85,8 +95,18 @@ def parse_inputs(text):
     for entry in _entries(text):
         key, _, rest = (part.strip() for part in entry.partition("="))
         words = rest.split()
+        if KEY.match(key) and len(words) == 3 and words[0] == "source" and words[2] not in ("value", "gradient") and all(NAME.match(word) for word in words):
+            # A source in a field's equation over a cell zone (or all cells), a total over its cells.
+            if key in keys:
+                raise SettingsProblem(f'"{key}" is named twice')
+            if ("source " + words[1], words[2]) in targets:
+                raise SettingsProblem(f"{words[2]} in {words[1]} is given a source by two inputs")
+            keys.add(key)
+            targets.add(("source " + words[1], words[2]))
+            inputs.append({"key": key, "kind": "source", "zone": words[1], "field": words[2]})
+            continue
         if not KEY.match(key) or len(words) not in (2, 3) or not all(NAME.match(word) for word in words[:2]):
-            raise SettingsProblem(f'"{entry}": write an input as "name = <patch or group> <field>", with "value" or "gradient" after it if you like')
+            raise SettingsProblem(f'"{entry}": write an input as "name = <patch or group> <field>", with "value" or "gradient" after it if you like, or a source as "name = source <cell zone or all> <field>"')
         mode = words[2] if len(words) == 3 else "value"
         if mode not in ("value", "gradient"):
             raise SettingsProblem(f'"{entry}": an input sets a value or a gradient')
@@ -130,6 +150,23 @@ def parse_outputs(text, taken=()):
                 unit = " ".join(parts[1:])
             outputs.append({"key": key, "kind": "probe", "point": point, "field": words[4], "scale": scale, "unit": unit})
             continue
+        if KEY.match(key) and len(words) == 4 and words[0] == "volume" and words[3] not in REDUCTIONS:
+            raise SettingsProblem(f'"{entry}": a volume output is the {", ".join(REDUCTIONS[:-1])} or {REDUCTIONS[-1]} of a field over a cell zone or all cells')
+        if KEY.match(key) and len(words) == 4 and words[0] == "volume" and words[3] in REDUCTIONS and all(NAME.match(word) for word in words):
+            # The volume average, integral, minimum or maximum of a scalar field over a cell zone (or all cells).
+            if key in keys:
+                raise SettingsProblem(f'"{key}" is named twice')
+            keys.add(key)
+            scale, unit = 1.0, None
+            if star:
+                parts = scaling.split()
+                try:
+                    scale = float(parts[0])
+                except (IndexError, ValueError):
+                    raise SettingsProblem(f'"{entry}": after "*" comes a number, and then a unit if it has one') from None
+                unit = " ".join(parts[1:])
+            outputs.append({"key": key, "kind": "volume", "zone": words[1], "field": words[2], "reduction": words[3], "scale": scale, "unit": unit})
+            continue
         if KEY.match(key) and words == ["window", "seconds"] and not star:
             # The seconds the last window took, wall-clock time: a measure of the run, which a fitted version of the node cannot stand in for.
             if key in keys:
@@ -138,7 +175,7 @@ def parse_outputs(text, taken=()):
             outputs.append({"key": key, "kind": "window"})
             continue
         if not KEY.match(key) or len(words) != 4 or not all(NAME.match(word) for word in words):
-            raise SettingsProblem(f'"{entry}": write an output as "name = <patch or group> <field> <column> <average, total, minimum or maximum>", or a probe as "name = probe <x> <y> <z> <field>"')
+            raise SettingsProblem(f'"{entry}": write an output as "name = <patch or group> <field> <column> <average, total, minimum or maximum>", a probe as "name = probe <x> <y> <z> <field>", or a volume as "name = volume <cell zone or all> <field> <average, total, minimum or maximum>"')
         if words[3] not in REDUCTIONS:
             raise SettingsProblem(f'"{entry}": an output is the {", ".join(REDUCTIONS[:-1])} or {REDUCTIONS[-1]} of a column over the patches')
         if key in keys:
@@ -153,12 +190,17 @@ def parse_outputs(text, taken=()):
                 raise SettingsProblem(f'"{entry}": after "*" comes a number, and then a unit if it has one') from None
             unit = " ".join(parts[1:])
         outputs.append({"key": key, "group": words[0], "field": words[1], "column": words[2], "reduction": words[3], "scale": scale, "unit": unit})
-    if not any(item.get("kind") is None for item in outputs) and not any(item.get("kind") == "probe" for item in outputs):
+    if not any(item.get("kind") in (None, "probe", "volume") for item in outputs):
         raise SettingsProblem('name at least one output, as "outletTemperature = outlet T value average"')
     return outputs
 
 
+ENERGY_FIELDS = ("h", "e", "ha", "ea")
+
+
 def unit_of_input(item):
+    if item.get("kind") == "source":
+        return "W" if item["field"] in ENERGY_FIELDS else ""
     return {"T": "K", "p": "Pa", "p_rgh": "Pa"}.get(item["field"], "") if item["mode"] == "value" else ""
 
 
@@ -166,8 +208,10 @@ def unit_of_output(item):
     """A unit given after the scale, else the one the column and reduction have when the field is a temperature or a pressure."""
     if item["unit"] is not None:
         return item["unit"]
-    if item.get("kind") == "probe":
+    if item.get("kind") == "probe" or (item.get("kind") == "volume" and item["reduction"] != "total"):
         return {"T": "K", "p": "Pa", "p_rgh": "Pa"}.get(item["field"], "")
+    if item.get("kind") == "volume":
+        return ""
     if item["column"] == "qDot":
         return {"total": "W", "average": "W/m2", "minimum": "W/m2", "maximum": "W/m2"}[item["reduction"]]
     if item["column"] == "htc":
@@ -187,9 +231,12 @@ def read_settings(settings):
     outputs = parse_outputs(settings.get("outputs", ""), [item["key"] for item in inputs])
     return {
         "case": str(settings.get("case") or ""),
-        "inputs": inputs,
+        "inputs": [item for item in inputs if item.get("kind") is None],
+        "sources": [item for item in inputs if item.get("kind") == "source"],
+        "ports": inputs,
         "outputs": [item for item in outputs if item.get("kind") is None],
         "probes": [item for item in outputs if item.get("kind") == "probe"],
+        "volumes": [item for item in outputs if item.get("kind") == "volume"],
         "timing": [item["key"] for item in outputs if item.get("kind") == "window"],
         "solver": str(settings.get("solver") or "").strip(),
         "processes": int(processes),
@@ -311,8 +358,8 @@ class OpenfoamNode(NodeProvider):
 
     def describe(self):
         config = read_settings(self.settings)
-        inputs = [ScalarPort(item["key"], item["key"], unit_of_input(item)) for item in config["inputs"]]
-        outputs = [ScalarPort(item["key"], item["key"], unit_of_output(item)) for item in config["outputs"] + config["probes"]]
+        inputs = [ScalarPort(item["key"], item["key"], unit_of_input(item)) for item in config["ports"]]
+        outputs = [ScalarPort(item["key"], item["key"], unit_of_output(item)) for item in config["outputs"] + config["probes"] + config["volumes"]]
         outputs += [ScalarPort(key, "Seconds the last window took", "s") for key in config["timing"]]
         return NodeProviderDescription("konjugate.openfoam.case", "OpenFOAM case", inputs, outputs, checkpoints=False)
 
@@ -354,7 +401,8 @@ class OpenfoamNode(NodeProvider):
         self.window_steps = None
         self.windows_done = 0
         self._check_probes()
-        self.held = {item["key"]: 0.0 for item in config["outputs"] + config["probes"]}
+        self._check_volumes_and_sources()
+        self.held = {item["key"]: 0.0 for item in config["outputs"] + config["probes"] + config["volumes"]}
         self.held.update({key: 0.0 for key in config["timing"]})
 
     def _start_time(self, case, control):
@@ -443,6 +491,47 @@ class OpenfoamNode(NodeProvider):
             if item["point"] not in self.probe_points:
                 self.probe_points.append(item["point"])
 
+    def _cell_zones(self):
+        """The names of the mesh's cell zones, from constant/polyMesh/cellZones (its cell lists not parsed)."""
+        path = os.path.join(self.run_folder, "constant", "polyMesh", "cellZones")
+        if not os.path.isfile(path):
+            return []
+        with open(path, "rb") as stream:
+            text = stream.read().decode("latin-1")
+        return re.findall(r"^[ \t]*([A-Za-z0-9_.:-]+)\s*\{\s*type\s+cellZone\s*;", foam._blank_comments(text), re.M)
+
+    def _energy_field(self):
+        """The energy field the case's thermophysical model solves for (h or e, sensible or absolute), or None when it has none."""
+        path = os.path.join(self.run_folder, "constant", "thermophysicalProperties")
+        if not os.path.isfile(path):
+            return None
+        energy = foam.word(foam.parse(open(path).read(), "thermophysicalProperties").get("thermoType", {}), "energy", "")
+        return {"sensibleEnthalpy": "h", "absoluteEnthalpy": "ha", "sensibleInternalEnergy": "e", "absoluteInternalEnergy": "ea"}.get(energy)
+
+    def _check_volumes_and_sources(self):
+        """Each volume's field a scalar field of the start time and each source's the energy field or a scalar field, each zone one of the
+        mesh's cell zones or all, and a patch for the coupling to hand over through."""
+        sources, volumes = self.config["sources"], self.config["volumes"]
+        if not sources and not volumes:
+            return
+        zones = self._cell_zones()
+        energy = self._energy_field()
+        for item in sources + volumes:
+            what = f'{"source" if item["kind"] == "source" else "volume"} {item["key"]}'
+            if item["zone"] != "all" and item["zone"] not in zones:
+                raise SettingsProblem(f'{what}: the mesh has no cell zone named {item["zone"]}; it has {", ".join(zones) if zones else "none"} (or say all)')
+            if item["kind"] == "source" and item["field"] == energy:
+                continue
+            path = os.path.join(self.run_folder, self.start, item["field"])
+            if not os.path.isfile(path):
+                solved = f"; its energy field is {energy}" if energy and item["kind"] == "source" else ""
+                raise SettingsProblem(f"{what}: the case has no field {item['field']} in its start time's folder, {self.start}{solved}")
+            kind = scalar_field_class(path)
+            if kind != "volScalarField":
+                raise SettingsProblem(f'{what}: {item["field"]} is a {kind or "field of an unknown kind"}; it takes a scalar field, such as T')
+        if not self.groups:
+            raise SettingsProblem("a source or volume is read and written when OpenFOAM hands over, which it does through a patch: give the node at least one patch input or output too")
+
     # ---- the run -----------------------------------------------------------------------------------------------------------------------
 
     def _run_to_end(self, line):
@@ -498,6 +587,14 @@ class OpenfoamNode(NodeProvider):
                 "konjugateProbes\n{\n    type            probes;\n    libs            (sampling);\n"
                 f"    fields          ({' '.join(self.probe_fields)});\n    probeLocations  ({points});\n    fixedLocations  true;\n"
                 "    writeControl    timeStep;\n    writeInterval   1;\n    log             false;\n}\n")
+        operations = {"average": "volAverage", "total": "volIntegrate", "minimum": "min", "maximum": "max"}
+        for item in self.config["volumes"]:
+            # Before the coupling too, every time step, so the line of the window's end is written before OpenFOAM hands over.
+            region = "    regionType      all;\n" if item["zone"] == "all" else f"    regionType      cellZone;\n    name            {item['zone']};\n"
+            probes_text += (
+                f"konjugateVolume_{item['key']}\n{{\n    type            volFieldValue;\n    libs            (fieldFunctionObjects);\n{region}"
+                f"    fields          ({item['field']});\n    operation       {operations[item['reduction']]};\n    writeFields     false;\n"
+                "    writeControl    timeStep;\n    writeInterval   1;\n    log             false;\n}\n")
         groups_text = "".join(f"            {group}\n            {{\n                readFields ({' '.join(reads)});\n                writeFields ({' '.join(writes)});\n            }}\n" for group, (reads, writes) in by_group.items())
         open(os.path.join(system, "konjugateCoupling"), "w").write(
             "// Written by Konjugate's OpenFOAM node for this run\n" + probes_text +
@@ -510,6 +607,12 @@ class OpenfoamNode(NodeProvider):
         text = open(control_path).read()
         text = foam.set_entry(text, "stopAt", "endTime")
         text = foam.set_entry(text, "endTime", "1e+15")
+        if self.config["sources"]:
+            # OpenFOAM reads system/fvOptions again when it changes, and by default only when it changed more than fileModificationSkew
+            # (5 s) after the time it last read it, which would miss a source changed sooner and keep missing it: no skew, so that each
+            # window's change is read.
+            text = foam.set_entry(text, "runTimeModifiable", "yes")
+            text = foam.set_in_block(text, "OptimisationSwitches", "fileModificationSkew", "0")
         blanked = foam._blank_comments(text)
         depth = 0
         place = None
@@ -529,9 +632,51 @@ class OpenfoamNode(NodeProvider):
         self.comms = os.path.join(self.run_folder, COMMS)
         os.makedirs(self.comms, exist_ok=True)
         self.lock = os.path.join(self.comms, "OpenFOAM.lock")
+        if self.config["sources"]:
+            self._prepare_sources()
+
+    def _prepare_sources(self):
+        """The case's own options, from constant/fvOptions (which OpenFOAM reads first) or system/fvOptions, kept for system/fvOptions,
+        where the node writes them with its sources; constant/fvOptions is removed from the run's copy so that OpenFOAM reads that one."""
+        constant = os.path.join(self.run_folder, "constant", "fvOptions")
+        system = os.path.join(self.run_folder, "system", "fvOptions")
+        if os.path.isfile(constant):
+            base = open(constant).read()
+            os.remove(constant)
+        elif os.path.isfile(system):
+            base = open(system).read()
+        else:
+            base = "FoamFile\n{\n    version     2.0;\n    format      ascii;\n    class       dictionary;\n    object      fvOptions;\n}\n"
+        self.fv_options_base = base
+        self.fv_options_path = system
+        self.source_values = None
+
+    def _write_sources(self, inputs):
+        """system/fvOptions with each source at its input's value, written only when one has changed, so OpenFOAM reads it only then."""
+        values = {}
+        for item in self.config["sources"]:
+            value = float(inputs[item["key"]])
+            if not math.isfinite(value):
+                raise RuntimeError(f'input {item["key"]} is {value}')
+            values[item["key"]] = value
+        if values == self.source_values:
+            return
+        entries = ""
+        for item in self.config["sources"]:
+            selection = "    selectionMode   all;\n" if item["zone"] == "all" else f"    selectionMode   cellZone;\n    cellZone        {item['zone']};\n"
+            entries += (
+                f"konjugateSource_{item['key']}\n{{\n    type            scalarSemiImplicitSource;\n{selection}    volumeMode      absolute;\n"
+                f"    sources\n    {{\n        {item['field']}\n        {{\n            explicit {values[item['key']]!r};\n            implicit 0;\n        }}\n    }}\n}}\n")
+        text = foam.insert_in_block(self.fv_options_base, "options", entries) if foam.top_block(self.fv_options_base, "options") else self.fv_options_base.rstrip() + "\n\n// Written by Konjugate's OpenFOAM node for this run\n" + entries
+        with open(self.fv_options_path + ".tmp", "w") as stream:
+            stream.write(text)
+        os.replace(self.fv_options_path + ".tmp", self.fv_options_path)
+        self.source_values = values
 
     def _seed(self, inputs):
-        """The run's start fields given the first inputs, on each patch they set, so the first window runs with them."""
+        """The run's start fields given the first inputs, on each patch they set, and its sources, so the first window runs with them."""
+        if self.config["sources"]:
+            self._write_sources(inputs)
         for (group, field), entry in self.groups.items():
             item = entry["read"]
             if not item:
@@ -547,6 +692,8 @@ class OpenfoamNode(NodeProvider):
             open(path, "w").write(text)
 
     def _write_inputs(self, inputs):
+        if self.config["sources"]:
+            self._write_sources(inputs)
         for (group, field), entry in self.groups.items():
             item = entry["read"]
             if not item:
@@ -635,6 +782,53 @@ class OpenfoamNode(NodeProvider):
                     result = max(values)
                 self.held[item["key"]] = result * item["scale"]
 
+    def _last_row(self, path, until, what, folder):
+        """The last line of numbers in a function object's file once its time has reached `until`; stops when OpenFOAM does or it never
+        does."""
+        deadline = time.monotonic() + 30
+        while True:
+            row = None
+            if os.path.isfile(path):
+                with open(path, "rb") as stream:
+                    stream.seek(0, os.SEEK_END)
+                    size = stream.tell()
+                    stream.seek(max(0, size - 65536))
+                    lines = stream.read().decode("utf-8", "replace").splitlines()
+                for line in reversed(lines):
+                    parts = line.split()
+                    if parts and not line.lstrip().startswith("#"):
+                        try:
+                            row = [float(part) for part in parts]
+                        except ValueError:
+                            row = None
+                        break
+            if row and row[0] >= until - 1e-6 * max(1.0, self.delta_t):
+                return row
+            if self.solver.poll() is not None:
+                self.crashed = True
+                raise RuntimeError(f"OpenFOAM stopped: {fatal_message(self.log_path)} (the run folder, with its log, is kept: {self.run_folder})")
+            if time.monotonic() > deadline:
+                raise RuntimeError(f"OpenFOAM wrote no {what} for time {until:g} (in {folder})")
+            time.sleep(0.01)
+
+    def _latest_folder(self, folder):
+        times = sorted(os.listdir(folder), key=lambda name: float(name) if re.fullmatch(r"[-+]?\d*\.?\d+(e[-+]?\d+)?", name) else -1e300) if os.path.isdir(folder) else []
+        return os.path.join(folder, times[-1]) if times else folder
+
+    def _read_volumes(self, until):
+        """Each volume output at the window's end, time `until`, from its volFieldValue function object's file."""
+        for item in self.config["volumes"]:
+            folder = os.path.join(self.run_folder, "postProcessing", f"konjugateVolume_{item['key']}")
+            deadline = time.monotonic() + 30
+            while not os.path.isfile(os.path.join(self._latest_folder(folder), "volFieldValue.dat")) and time.monotonic() < deadline:
+                if self.solver.poll() is not None:
+                    break
+                time.sleep(0.01)
+            row = self._last_row(os.path.join(self._latest_folder(folder), "volFieldValue.dat"), until, f"volume {item['key']}", folder)
+            if len(row) < 2 or not math.isfinite(row[1]):
+                raise RuntimeError(f"volume {item['key']}: OpenFOAM gave no value of {item['field']} over {item['zone']}")
+            self.held[item["key"]] = row[1] * item["scale"]
+
     def _read_probes(self, until):
         """Each probe's value at the window's end, time `until`: the last line of its field's probes file, once it has reached that time."""
         if not self.config["probes"]:
@@ -715,7 +909,9 @@ class OpenfoamNode(NodeProvider):
         self._wait()
         self.windows_done += 1
         self._read_outputs()
-        self._read_probes(self.start_time + self.windows_done * self.window_steps * self.delta_t)
+        until = self.start_time + self.windows_done * self.window_steps * self.delta_t
+        self._read_probes(until)
+        self._read_volumes(until)
         for path in self._out_paths():
             os.remove(path)
         for key in self.config["timing"]:

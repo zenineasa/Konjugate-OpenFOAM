@@ -102,6 +102,25 @@ export function readBlockMeshPatches(text) {
     return patches;
 }
 
+// The cell zones blockMesh will make: the names its blocks give between their vertices and their cell counts.
+export function readBlockMeshZones(text) {
+    const blocks = parseDictionary(text, 'system/blockMeshDict').blocks?.[0] ?? [];
+    const zones = [];
+    for (let index = 0; index + 2 < blocks.length; index += 1) {
+        if (blocks[index] !== 'hex' || !Array.isArray(blocks[index + 1])) continue;
+        const name = blocks[index + 2];
+        if (typeof name === 'string' && !/Grading$/.test(name) && !zones.includes(name)) zones.push(name);
+    }
+    return zones;
+}
+
+// The energy field a thermophysical model solves for, from constant/thermophysicalProperties: h or e (sensible), ha or ea (absolute).
+export function energyField(text) {
+    if (text === undefined) return null;
+    const energy = word(parseDictionary(text, 'constant/thermophysicalProperties').thermoType, 'energy', '');
+    return { sensibleEnthalpy: 'h', absoluteEnthalpy: 'ha', sensibleInternalEnergy: 'e', absoluteInternalEnergy: 'ea' }[energy] ?? null;
+}
+
 // The condition a field gives a patch, as OpenFOAM chooses it: its own name, else a group it is in, else a regular expression (last first).
 export function conditionOf(boundaryField, patch) {
     const own = boundaryField[patch.name];
@@ -174,6 +193,9 @@ export function readCase(texts) {
         endTime: number(control, 'endTime', null),
         startFrom: word(control, 'startFrom', 'startTime'),
         hasMesh, startFolder, patches, fields, probes,
+        // The cell zones a source or volume may name: blockMesh's, for a case it will mesh; a meshed case's are known only when it runs.
+        cellZones: hasMesh ? null : readBlockMeshZones(texts['system/blockMeshDict']),
+        energyField: energyField(texts['constant/thermophysicalProperties']),
         subdomains: decompose ? number(decompose, 'numberOfSubdomains', null) : null
     };
 }
